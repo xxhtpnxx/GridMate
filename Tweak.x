@@ -1,4 +1,4 @@
-// GridMate 2.1 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.2 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -637,56 +637,55 @@ static void openEditorFromSettings(void) {
 @interface SBMainSwitcherViewController : UIViewController
 + (instancetype)sharedInstance;
 - (BOOL)isMainSwitcherVisible;
-- (NSArray *)recentAppLayouts;
-- (void)_deleteAppLayout:(id)layout forReason:(NSInteger)reason;
-- (void)_deleteAppLayoutsMatchingBundleIdentifier:(NSString *)bundleID;
 @end
 @interface SBFluidSwitcherViewController : UIViewController
+@property (readonly, nonatomic) NSArray *appLayouts;
+- (id)_itemContainerForAppLayoutIfExists:(id)layout;
+- (void)killContainer:(id)container forReason:(NSInteger)reason;
 @end
 @interface SBMediaController : NSObject
 + (instancetype)sharedInstance;
 - (id)nowPlayingApplication;
 @end
 
-static SBMainSwitcherViewController *mainSwitcher(void) {
-    Class c = NSClassFromString(@"SBMainSwitcherViewController");
-    return [c respondsToSelector:@selector(sharedInstance)] ? [c sharedInstance] : nil;
-}
+static __weak SBFluidSwitcherViewController *gFluidVC;
+
 static NSArray *switcherLayouts(void) {
-    SBMainSwitcherViewController *m = mainSwitcher();
-    return [m respondsToSelector:@selector(recentAppLayouts)] ? [m recentAppLayouts] : @[];
+    SBFluidSwitcherViewController *vc = gFluidVC;
+    NSArray *a = nil;
+    @try { if ([vc respondsToSelector:@selector(appLayouts)]) a = vc.appLayouts; } @catch (NSException *e) {}
+    return [a isKindOfClass:[NSArray class]] ? a : @[];
 }
 static NSArray<NSString *> *bundleIDsOfLayout(id layout) {
     NSMutableArray *ids = [NSMutableArray array];
     id items = nil;
     @try { items = [layout valueForKey:@"allItems"]; } @catch (NSException *e) {}
     for (id item in ([items isKindOfClass:[NSArray class]] || [items isKindOfClass:[NSSet class]]) ? items : @[]) {
-        NSString *b = nil;
-        @try { b = [item valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
-        if ([b isKindOfClass:[NSString class]]) [ids addObject:b];
+        NSString *bid = nil;
+        @try { bid = [item valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
+        if ([bid isKindOfClass:[NSString class]]) [ids addObject:bid];
     }
     return ids;
 }
 static NSString *nowPlayingBundleID(void) {
     Class c = NSClassFromString(@"SBMediaController");
     id app = [c respondsToSelector:@selector(sharedInstance)] ? [[c sharedInstance] nowPlayingApplication] : nil;
-    NSString *b = nil;
-    @try { b = [app valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
-    return [b isKindOfClass:[NSString class]] ? b : nil;
+    NSString *bid = nil;
+    @try { bid = [app valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
+    return [bid isKindOfClass:[NSString class]] ? bid : nil;
 }
 
 static void GMCloseAllApps(void) {
-    SBMainSwitcherViewController *m = mainSwitcher();
-    if (!m) return;
+    SBFluidSwitcherViewController *vc = gFluidVC;
+    if (!vc) return;
     NSString *music = closeAllKeepMusic ? nowPlayingBundleID() : nil;
     for (id layout in [switcherLayouts() copy]) {
-        NSArray *ids = bundleIDsOfLayout(layout);
-        if (music && [ids containsObject:music]) continue;   // giu app dang phat nhac
-        if ([m respondsToSelector:@selector(_deleteAppLayout:forReason:)]) {
-            [m _deleteAppLayout:layout forReason:1];
-        } else if ([m respondsToSelector:@selector(_deleteAppLayoutsMatchingBundleIdentifier:)]) {
-            for (NSString *b in ids) [m _deleteAppLayoutsMatchingBundleIdentifier:b];
-        }
+        if (music && [bundleIDsOfLayout(layout) containsObject:music]) continue; // giu app dang phat nhac
+        id container = nil;
+        if ([vc respondsToSelector:@selector(_itemContainerForAppLayoutIfExists:)])
+            container = [vc _itemContainerForAppLayoutIfExists:layout];
+        if (container && [vc respondsToSelector:@selector(killContainer:forReason:)])
+            [vc killContainer:container forReason:0];
     }
 }
 
@@ -694,8 +693,7 @@ static void GMCloseAllApps(void) {
 @end
 @implementation GMCloseAllButton
 - (void)fire {
-    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
-    [h impactOccurred];
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     [UIView animateWithDuration:0.12 animations:^{ self.transform = CGAffineTransformMakeScale(0.85, 0.85); }
                      completion:^(BOOL f) { [UIView animateWithDuration:0.12 animations:^{ self.transform = CGAffineTransformIdentity; }]; }];
     GMCloseAllApps();
@@ -703,31 +701,54 @@ static void GMCloseAllApps(void) {
 @end
 
 static GMCloseAllButton *gCloseAll;
+static UIImageView *gCloseAllX;
+static UIVisualEffectView *gCloseAllBlur;
 static NSTimer *gCloseAllTimer;
+static NSValue *gLastCardFrame;
 
-static BOOL switcherShowing(void) {
-    SBMainSwitcherViewController *m = mainSwitcher();
-    return [m respondsToSelector:@selector(isMainSwitcherVisible)] && [m isMainSwitcherVisible];
+// Tim cac the app dang hien (SBFluidSwitcherItemContainer)
+static void collectContainers(UIView *v, NSMutableArray *out, int depth) {
+    if (depth > 7 || v.hidden || v.alpha < 0.01) return;
+    if (nameHas(v, @"ItemContainer")) { [out addObject:v]; return; }
+    for (UIView *c in v.subviews) collectContainers(c, out, depth + 1);
 }
 
+// Da nhiem dang mo khi: iOS bao vay, HOAC co the app thu nho dung yen (khong trong hieu ung mo/dong app)
+static BOOL switcherShowing(void) {
+    Class mc = NSClassFromString(@"SBMainSwitcherViewController");
+    id main = [mc respondsToSelector:@selector(sharedInstance)] ? [mc sharedInstance] : nil;
+    if ([main respondsToSelector:@selector(isMainSwitcherVisible)] && [main isMainSwitcherVisible]) return YES;
+
+    UIView *root = gFluidVC.view;
+    if (!root.window) { gLastCardFrame = nil; return NO; }
+    NSMutableArray *cards = [NSMutableArray array];
+    collectContainers(root, cards, 0);
+    CGFloat sw = root.window.bounds.size.width;
+    UIView *best = nil;
+    for (UIView *c in cards) {
+        CGRect f = [c convertRect:c.bounds toView:nil];
+        if (f.size.width < sw * 0.8 && f.size.width > sw * 0.3 && CGRectIntersectsRect(f, root.window.bounds)) { best = c; break; }
+    }
+    if (!best) { gLastCardFrame = nil; return NO; }
+    CGRect f = [best convertRect:best.bounds toView:nil];
+    BOOL still = gLastCardFrame && fabs(gLastCardFrame.CGRectValue.size.width - f.size.width) < 1 &&
+                 fabs(gLastCardFrame.CGRectValue.origin.y - f.origin.y) < 1;
+    gLastCardFrame = [NSValue valueWithCGRect:f];
+    return still;
+}
+
+static int gMissCount;
 static void updateCloseAllButton(void) {
     if (!gCloseAll) return;
-    BOOL show = enabled && closeAllButton && switcherShowing() && switcherLayouts().count > 0;
+    BOOL detected = enabled && closeAllButton && switcherLayouts().count > 0 && switcherShowing();
+    // Khong an ngay khi dang vuot qua lai giua cac the: can 3 lan lien tiep khong thay moi an
+    if (detected) gMissCount = 0; else gMissCount++;
+    BOOL show = detected || (gCloseAll.alpha > 0 && gMissCount < 3 && enabled && closeAllButton && gFluidVC.view.window);
     CGFloat target = show ? 1.0 : 0.0;
     if (gCloseAll.alpha != target) [UIView animateWithDuration:0.2 animations:^{ gCloseAll.alpha = target; }];
     gCloseAll.userInteractionEnabled = show;
     if (show && gCloseAll.superview) [gCloseAll.superview bringSubviewToFront:gCloseAll];
-    // Trong luc dang hien: kiem tra lai dinh ky de an nut ngay khi thoat da nhiem
-    if (show && !gCloseAllTimer) {
-        gCloseAllTimer = [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t) { updateCloseAllButton(); }];
-    } else if (!show && gCloseAllTimer) {
-        [gCloseAllTimer invalidate];
-        gCloseAllTimer = nil;
-    }
 }
-
-static UIImageView *gCloseAllX;
-static UIVisualEffectView *gCloseAllBlur;
 
 static void sizeCloseAll(void) {
     CGFloat d = closeAllSize;
@@ -742,8 +763,10 @@ static void sizeCloseAll(void) {
     gCloseAllX.center = CGPointMake(d / 2.0, d / 2.0);
 }
 
-static void attachCloseAll(UIView *host) {
+static void attachCloseAll(SBFluidSwitcherViewController *vc) {
+    UIView *host = vc.view;
     if (!host) return;
+    gFluidVC = vc;
     if (!gCloseAll) {
         gCloseAll = [GMCloseAllButton buttonWithType:UIButtonTypeCustom];
         gCloseAll.clipsToBounds = YES;
@@ -763,20 +786,40 @@ static void attachCloseAll(UIView *host) {
     if (fabs(gCloseAll.bounds.size.width - closeAllSize) > 0.5) sizeCloseAll();
     CGRect b = host.bounds;
     gCloseAll.center = CGPointMake(CGRectGetMidX(b), b.size.height - 36 - closeAllSize / 2.0);
+    // Kiem tra dinh ky (nhe): chi chay khi view da nhiem dang o tren man hinh
+    if (!gCloseAllTimer) {
+        gCloseAllTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *t) {
+            if (!gFluidVC.view.window) { gCloseAll.alpha = 0; gCloseAll.userInteractionEnabled = NO; return; }
+            updateCloseAllButton();
+        }];
+    }
     updateCloseAllButton();
+}
+
+static SBFluidSwitcherViewController *fluidVCFor(UIView *v) {
+    Class c = NSClassFromString(@"SBFluidSwitcherViewController");
+    for (UIResponder *r = v; r; r = r.nextResponder) if (c && [r isKindOfClass:c]) return (SBFluidSwitcherViewController *)r;
+    return nil;
 }
 
 %hook SBFluidSwitcherViewController
 - (void)viewDidLayoutSubviews {
     %orig;
-    attachCloseAll(((UIViewController *)self).view);
+    attachCloseAll(self);
+}
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    attachCloseAll(self);
 }
 %end
 
-%hook SBMainSwitcherViewController
-- (void)viewDidLayoutSubviews {
+%hook SBFluidSwitcherItemContainer
+- (void)layoutSubviews {
     %orig;
-    updateCloseAllButton();
+    if (!gCloseAll || gCloseAll.superview == nil) {
+        SBFluidSwitcherViewController *vc = fluidVCFor((UIView *)self);
+        if (vc) attachCloseAll(vc);
+    }
 }
 %end
 
@@ -859,20 +902,45 @@ static void installAnimationHooks(void) {
     }
 
     // 2) Bo hieu ung man hinh chinh thu nho/phong lai khi mo, dong app.
-    //    Cac "modifier" cua app switcher nam trong file SpringBoard: tim lop nao tu dinh nghia
-    //    homeScreenScale / wallpaperScale va ep ve 1.0 khi bat tuy chon.
-    double (^noZoom)(double) = ^double(double v) { return (enabled && noHomeZoom) ? 1.0 : v; };
+    //    Quet moi lop trong SpringBoard: phuong thuc nao ten co "homeScreenScale" / "wallpaperScale"
+    //    va tra ve so thuc => ep ve 1.0 khi bat tuy chon (ho tro 0-2 tham so kieu so nguyen/object).
     const char *image = class_getImageName(NSClassFromString(@"SpringBoard"));
     if (!image) return;
     unsigned int n = 0;
     const char **names = objc_copyClassNamesForImage(image, &n);
-    SEL s1 = NSSelectorFromString(@"homeScreenScale");
-    SEL s2 = NSSelectorFromString(@"wallpaperScale");
     for (unsigned int i = 0; i < n; i++) {
-        if (!strstr(names[i], "Modifier") && !strstr(names[i], "HomeScreen")) continue;
         Class c = objc_getClass(names[i]);
-        hookDouble(c, s1, noZoom);
-        hookDouble(c, s2, noZoom);
+        if (!c) continue;
+        unsigned int mc = 0;
+        Method *ml = class_copyMethodList(c, &mc);
+        for (unsigned int k = 0; k < mc; k++) {
+            const char *sn = sel_getName(method_getName(ml[k]));
+            if (!strcasestr(sn, "homescreenscale") && !strcasestr(sn, "wallpaperscale")) continue;
+            if (strstr(sn, "set") == sn || strstr(sn, "_set") == sn) continue;
+            char *ret = method_copyReturnType(ml[k]);
+            BOOL dbl = ret && ret[0] == 'd';
+            free(ret);
+            if (!dbl) continue;
+            unsigned int argc = method_getNumberOfArguments(ml[k]) - 2;
+            BOOL ok = argc <= 2;
+            for (unsigned int ai = 0; ok && ai < argc; ai++) {
+                char *t = method_copyArgumentType(ml[k], ai + 2);
+                if (!t || strchr("dfS{(", t[0])) ok = NO;   // chi nhan tham so so nguyen / object
+                free(t);
+            }
+            if (!ok) continue;
+            SEL sel = method_getName(ml[k]);
+            IMP orig = method_getImplementation(ml[k]);
+            IMP repl = NULL;
+            if (argc == 0) repl = imp_implementationWithBlock(^double(id me) {
+                double v = ((double (*)(id, SEL))orig)(me, sel); return (enabled && noHomeZoom) ? 1.0 : v; });
+            else if (argc == 1) repl = imp_implementationWithBlock(^double(id me, void *a1) {
+                double v = ((double (*)(id, SEL, void *))orig)(me, sel, a1); return (enabled && noHomeZoom) ? 1.0 : v; });
+            else repl = imp_implementationWithBlock(^double(id me, void *a1, void *a2) {
+                double v = ((double (*)(id, SEL, void *, void *))orig)(me, sel, a1, a2); return (enabled && noHomeZoom) ? 1.0 : v; });
+            method_setImplementation(ml[k], repl);
+        }
+        free(ml);
     }
     free(names);
 }

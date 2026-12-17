@@ -16,7 +16,7 @@ Tweak tuỳ chỉnh màn hình chính và Dock cho iPhone jailbreak rootless (iO
 - Cử chỉ: chạm 2 lần vào chỗ trống để khoá máy, vuốt xuống để mở thông báo, vuốt 2 ngón xuống để mở Tìm kiếm
 
 ## Cài đặt
-Tải `packages/GridMate_2.1.0_rootless.deb`, mở bằng Filza hoặc Sileo, rồi respring.
+Tải `packages/GridMate_2.2.0_rootless.deb`, mở bằng Filza hoặc Sileo, rồi respring.
 Cài đặt nằm ở **Cài đặt → GridMate**.
 
 ## Build
