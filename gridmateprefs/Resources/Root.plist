@@ -561,6 +561,92 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>HIỆU ỨNG CHUYỂN TRANG</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>pageEffect</string>
+			<key>validTitles</key>
+			<array>
+				<string>Tắt</string>
+				<string>Khối</string>
+				<string>Mờ</string>
+				<string>Bay</string>
+				<string>Lật</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Vuốt lên trên một icon để mở app khác, ví dụ Zalo → Zalo 2.</string>
+			<key>label</key>
+			<string>VUỐT LÊN ICON</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>GMPairsController</string>
+			<key>isController</key>
+			<true/>
+			<key>label</key>
+			<string>Cặp app (vuốt lên để mở app phụ)</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>CHẠM ICON</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>tapRipple</string>
+			<key>label</key>
+			<string>Gợn sóng khi chạm icon</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>tapHaptic</string>
+			<key>label</key>
+			<string>Rung nhẹ khi chạm icon</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>Nút X tròn hiện ở cuối màn hình đa nhiệm, bấm để đóng tất cả app.</string>
 			<key>label</key>

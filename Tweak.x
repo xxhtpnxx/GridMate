@@ -1,4 +1,4 @@
-// GridMate 2.2 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.3 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -77,13 +77,16 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0 };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES };
     });
     return d;
 }
 
 static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom, closeAllButton, closeAllKeepMusic;
 static CGFloat animSpeed = 1.5, closeAllSize = 40;
+static BOOL swipeUpEnabled = YES, tapRipple = YES, tapHaptic = YES;
+static NSInteger pageEffect = 0;
+static NSDictionary *gPairs;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
 static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
@@ -127,6 +130,12 @@ static void loadPrefs(void) {
     closeAllButton = [GMGetPref(@"closeAllButton") boolValue];
     closeAllKeepMusic = [GMGetPref(@"closeAllKeepMusic") boolValue];
     closeAllSize   = MAX(28, MIN([GMGetPref(@"closeAllSize") doubleValue], 60));
+    swipeUpEnabled = [GMGetPref(@"swipeUpEnabled") boolValue];
+    pageEffect     = MAX(0, MIN([GMGetPref(@"pageEffect") integerValue], 4));
+    tapRipple      = [GMGetPref(@"tapRipple") boolValue];
+    tapHaptic      = [GMGetPref(@"tapHaptic") boolValue];
+    id pairs = GMGetPref(@"swipePairs");
+    gPairs = [pairs isKindOfClass:[NSDictionary class]] ? pairs : @{};
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -139,6 +148,7 @@ static void track(NSHashTable * __strong *table, id obj) {
 }
 
 typedef NS_ENUM(NSInteger, GMLocation) { GMOther, GMRoot, GMDock };
+static void attachIconSwipe(UIView *iv);
 static char kLocationKey;
 
 static GMLocation locationFromString(NSString *loc) {
@@ -317,7 +327,7 @@ static void refreshIconView(UIView *iv) {
 }
 - (void)didMoveToWindow {
     %orig;
-    if (((UIView *)self).window) refreshIconView((UIView *)self);
+    if (((UIView *)self).window) { refreshIconView((UIView *)self); attachIconSwipe((UIView *)self); }
 }
 - (void)layoutSubviews {
     %orig;
@@ -705,6 +715,7 @@ static UIImageView *gCloseAllX;
 static UIVisualEffectView *gCloseAllBlur;
 static NSTimer *gCloseAllTimer;
 static NSValue *gLastCardFrame;
+static int gMissCount;
 
 // Tim cac the app dang hien (SBFluidSwitcherItemContainer)
 static void collectContainers(UIView *v, NSMutableArray *out, int depth) {
@@ -737,7 +748,6 @@ static BOOL switcherShowing(void) {
     return still;
 }
 
-static int gMissCount;
 static void updateCloseAllButton(void) {
     if (!gCloseAll) return;
     BOOL detected = enabled && closeAllButton && switcherLayouts().count > 0 && switcherShowing();
@@ -748,6 +758,21 @@ static void updateCloseAllButton(void) {
     if (gCloseAll.alpha != target) [UIView animateWithDuration:0.2 animations:^{ gCloseAll.alpha = target; }];
     gCloseAll.userInteractionEnabled = show;
     if (show && gCloseAll.superview) [gCloseAll.superview bringSubviewToFront:gCloseAll];
+}
+
+// Chi kiem tra trong luc da nhiem (hoac hieu ung) dang dien ra; tu dung khi khong con the app nao
+static void stopCloseAllWatch(void) {
+    [gCloseAllTimer invalidate];
+    gCloseAllTimer = nil;
+}
+static void startCloseAllWatch(void) {
+    if (gCloseAllTimer || !enabled || !closeAllButton) return;
+    gCloseAllTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *t) {
+        if (!gFluidVC.view.window) { gCloseAll.alpha = 0; gCloseAll.userInteractionEnabled = NO; stopCloseAllWatch(); return; }
+        updateCloseAllButton();
+        if (gCloseAll.alpha == 0 && gMissCount >= 4) stopCloseAllWatch();
+    }];
+    updateCloseAllButton();
 }
 
 static void sizeCloseAll(void) {
@@ -786,14 +811,7 @@ static void attachCloseAll(SBFluidSwitcherViewController *vc) {
     if (fabs(gCloseAll.bounds.size.width - closeAllSize) > 0.5) sizeCloseAll();
     CGRect b = host.bounds;
     gCloseAll.center = CGPointMake(CGRectGetMidX(b), b.size.height - 36 - closeAllSize / 2.0);
-    // Kiem tra dinh ky (nhe): chi chay khi view da nhiem dang o tren man hinh
-    if (!gCloseAllTimer) {
-        gCloseAllTimer = [NSTimer scheduledTimerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *t) {
-            if (!gFluidVC.view.window) { gCloseAll.alpha = 0; gCloseAll.userInteractionEnabled = NO; return; }
-            updateCloseAllButton();
-        }];
-    }
-    updateCloseAllButton();
+    startCloseAllWatch();
 }
 
 static SBFluidSwitcherViewController *fluidVCFor(UIView *v) {
@@ -819,9 +837,200 @@ static SBFluidSwitcherViewController *fluidVCFor(UIView *v) {
     if (!gCloseAll || gCloseAll.superview == nil) {
         SBFluidSwitcherViewController *vc = fluidVCFor((UIView *)self);
         if (vc) attachCloseAll(vc);
+    } else {
+        startCloseAllWatch();
     }
 }
 %end
+
+// ================= Vuot len icon de mo app phu =================
+@interface UIApplication (GMLaunch)
+- (BOOL)launchApplicationWithIdentifier:(NSString *)identifier suspended:(BOOL)suspended;
+@end
+
+static NSString *bundleIDOfIconView(UIView *iv) {
+    id icon = nil;
+    @try { icon = [iv valueForKey:@"icon"]; } @catch (NSException *e) {}
+    NSString *b = nil;
+    @try { if ([icon respondsToSelector:@selector(applicationBundleID)]) b = [icon valueForKey:@"applicationBundleID"]; } @catch (NSException *e) {}
+    return [b isKindOfClass:[NSString class]] ? b : nil;
+}
+
+@interface GMIconSwipe : NSObject <UIGestureRecognizerDelegate>
+@end
+@implementation GMIconSwipe
++ (instancetype)shared { static GMIconSwipe *t; static dispatch_once_t o; dispatch_once(&o, ^{ t = [self new]; }); return t; }
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
+    if (!enabled || !swipeUpEnabled) return NO;
+    NSString *b = bundleIDOfIconView(g.view);
+    return b && gPairs[b] != nil;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o { return YES; }
+- (void)swiped:(UISwipeGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateRecognized) return;
+    NSString *alt = gPairs[bundleIDOfIconView(g.view) ?: @""];
+    if (![alt isKindOfClass:[NSString class]]) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    CAKeyframeAnimation *a = [CAKeyframeAnimation animationWithKeyPath:@"transform.translation.y"];
+    a.values = @[@0, @-14, @0];
+    a.additive = YES;
+    a.duration = 0.25;
+    [g.view.layer addAnimation:a forKey:@"gmSwipeUp"];
+    UIApplication *app = [UIApplication sharedApplication];
+    if ([app respondsToSelector:@selector(launchApplicationWithIdentifier:suspended:)])
+        [app launchApplicationWithIdentifier:alt suspended:NO];
+}
+@end
+
+static char kIconSwipeKey;
+static void attachIconSwipe(UIView *iv) {
+    if (objc_getAssociatedObject(iv, &kIconSwipeKey)) return;
+    UISwipeGestureRecognizer *sw = [[UISwipeGestureRecognizer alloc] initWithTarget:[GMIconSwipe shared] action:@selector(swiped:)];
+    sw.direction = UISwipeGestureRecognizerDirectionUp;
+    sw.cancelsTouchesInView = YES;
+    sw.delegate = [GMIconSwipe shared];
+    [iv addGestureRecognizer:sw];
+    objc_setAssociatedObject(iv, &kIconSwipeKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// ================= Hieu ung chuyen trang =================
+// 0 tat, 1 khoi 3D, 2 mo dan, 3 bay lan luot, 4 lat the
+static char kPageFxKey;
+static void resetPage(UIView *lv) {
+    if (!objc_getAssociatedObject(lv, &kPageFxKey)) return;
+    lv.layer.transform = CATransform3DIdentity;
+    lv.alpha = 1;
+    for (UIView *iv in lv.subviews) if (isClass(iv, @"SBIconView")) iv.layer.transform = CATransform3DIdentity;
+    objc_setAssociatedObject(lv, &kPageFxKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void applyPageEffect(UIScrollView *sv) {
+    CGFloat w = sv.bounds.size.width;
+    if (w <= 0) return;
+    BOOL on = enabled && pageEffect > 0;
+    CGFloat ox = sv.contentOffset.x;
+    for (UIView *lv in sv.subviews) {
+        if (!isClass(lv, @"SBIconListView")) continue;
+        CGFloat p = (lv.center.x - ox - w / 2.0) / w;     // -1..1: vi tri trang so voi man hinh
+        if (!on || fabs(p) < 0.001 || fabs(p) > 1.02) { resetPage(lv); continue; }
+        objc_setAssociatedObject(lv, &kPageFxKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        CGFloat ap = fabs(p);
+        CATransform3D t = CATransform3DIdentity;
+        t.m34 = -1.0 / 700.0;
+        switch (pageEffect) {
+            case 1: {   // khoi 3D: xoay quanh canh chung voi trang ben canh
+                CGFloat pivot = p > 0 ? -w / 2.0 : w / 2.0;
+                t = CATransform3DTranslate(t, pivot, 0, 0);
+                t = CATransform3DRotate(t, p * M_PI_2, 0, 1, 0);
+                t = CATransform3DTranslate(t, -pivot, 0, 0);
+                lv.layer.transform = t;
+                lv.alpha = 1 - ap * 0.35;
+                break;
+            }
+            case 2: {   // mo dan + thu nho
+                CGFloat sc = 1 - 0.2 * ap;
+                lv.layer.transform = CATransform3DMakeScale(sc, sc, 1);
+                lv.alpha = 1 - ap;
+                break;
+            }
+            case 3: {   // bay lan luot theo cot
+                lv.layer.transform = CATransform3DIdentity;
+                lv.alpha = 1;
+                CGFloat lw = MAX(lv.bounds.size.width, 1);
+                for (UIView *iv in lv.subviews) {
+                    if (!isClass(iv, @"SBIconView")) continue;
+                    CGFloat f = iv.center.x / lw;                      // 0 trai .. 1 phai
+                    CGFloat lag = p > 0 ? f : (1 - f);
+                    iv.layer.transform = CATransform3DMakeTranslation(p * w * 0.45 * lag, 0, 0);
+                }
+                break;
+            }
+            case 4: {   // lat the tai cho
+                t = CATransform3DTranslate(t, -p * w, 0, 0);
+                t = CATransform3DRotate(t, p * M_PI, 0, 1, 0);
+                lv.layer.doubleSided = NO;
+                lv.layer.transform = t;
+                lv.alpha = ap > 0.5 ? 0 : 1;
+                break;
+            }
+        }
+    }
+}
+
+static IMP gOrigSetContentOffset;
+static void installPageEffectHook(void) {
+    Class c = NSClassFromString(@"SBIconScrollView");
+    SEL sel = @selector(setContentOffset:);
+    Method m = c ? class_getInstanceMethod(c, sel) : NULL;
+    if (!m) return;
+    gOrigSetContentOffset = method_getImplementation(m);
+    IMP repl = imp_implementationWithBlock(^(UIScrollView *me, CGPoint off) {
+        ((void (*)(id, SEL, CGPoint))gOrigSetContentOffset)(me, sel, off);
+        if (pageEffect > 0 || objc_getAssociatedObject(me, &kPageFxKey)) {
+            objc_setAssociatedObject(me, &kPageFxKey, pageEffect > 0 ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            applyPageEffect(me);
+        }
+    });
+    if (!class_addMethod(c, sel, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
+}
+
+// ================= Gon song khi cham icon =================
+static UIView *iconImageViewOf(UIView *iv, int depth) {
+    if (depth > 3) return nil;
+    for (UIView *v in iv.subviews) {
+        if (nameHas(v, @"IconImageView")) return v;
+        UIView *f = iconImageViewOf(v, depth + 1);
+        if (f) return f;
+    }
+    return nil;
+}
+static void playRipple(UIView *iv) {
+    if (!enabled || !iv.window) return;
+    GMLocation l = iconViewLocation(iv);
+    if (l == GMOther) return;
+    if (tapHaptic) [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
+    if (!tapRipple) return;
+    UIView *img = iconImageViewOf(iv, 0) ?: iv;
+    CGRect r = [img convertRect:img.bounds toView:iv];
+    CGFloat d = MAX(r.size.width, r.size.height);
+    CAShapeLayer *ring = [CAShapeLayer layer];
+    ring.frame = CGRectMake(CGRectGetMidX(r) - d / 2, CGRectGetMidY(r) - d / 2, d, d);
+    ring.path = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, d, d)].CGPath;
+    ring.fillColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    ring.strokeColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
+    ring.lineWidth = 1.5;
+    [iv.layer addSublayer:ring];
+    CABasicAnimation *sc = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+    sc.fromValue = @0.4; sc.toValue = @1.9;
+    CABasicAnimation *op = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    op.fromValue = @1; op.toValue = @0;
+    CAAnimationGroup *g = [CAAnimationGroup animation];
+    g.animations = @[sc, op];
+    g.duration = 0.5;
+    g.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    g.removedOnCompletion = NO;
+    g.fillMode = kCAFillModeForwards;
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [ring removeFromSuperlayer]; }];
+    [ring addAnimation:g forKey:@"gmRipple"];
+    [CATransaction commit];
+}
+
+// Ham setHighlighted: duoc goi khi ngon tay cham xuong icon
+static IMP gOrigSetHighlighted;
+static void installRippleHook(void) {
+    Class c = NSClassFromString(@"SBIconView");
+    SEL sel = @selector(setHighlighted:);
+    Method m = c ? class_getInstanceMethod(c, sel) : NULL;
+    if (!m) return;
+    gOrigSetHighlighted = method_getImplementation(m);
+    IMP repl = imp_implementationWithBlock(^(UIView *me, BOOL h) {
+        BOOL was = NO;
+        @try { was = [[me valueForKey:@"highlighted"] boolValue]; } @catch (NSException *e) {}
+        ((void (*)(id, SEL, BOOL))gOrigSetHighlighted)(me, sel, h);
+        if (h && !was) playRipple(me);
+    });
+    if (!class_addMethod(c, sel, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
+}
 
 // ================= Gioi han so thong bao 99+ =================
 static id capBadge(id v) {
@@ -948,6 +1157,8 @@ static void installAnimationHooks(void) {
 %ctor {
     installBadgeCap();
     installAnimationHooks();
+    installPageEffectHook();
+    installRippleHook();
     loadPrefs();
     restoreIfNeeded();
     CFNotificationCenterRef c = CFNotificationCenterGetDarwinNotifyCenter();

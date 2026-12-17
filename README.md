@@ -10,13 +10,16 @@ Tweak tuỳ chỉnh màn hình chính và Dock cho iPhone jailbreak rootless (iO
 - Ẩn ô Tìm kiếm, ẩn chấm chuyển trang
 - Số thông báo tối đa 99+
 - Nút X trong đa nhiệm: đóng tất cả app (giữ app đang phát nhạc)
+- Vuốt lên icon để mở app phụ (Zalo → Zalo 2…)
+- Hiệu ứng chuyển trang: khối 3D, mờ dần, bay lần lượt, lật thẻ
+- Gợn sóng + rung nhẹ khi chạm icon
 - Tăng tốc hiệu ứng mở/đóng app, tắt màn hình chính thu nhỏ
 - Lưu / khôi phục bố cục icon, khoá bố cục khi respring
 - **Bảng chỉnh trực tiếp trên màn hình chính**: chạm 2 lần bằng 2 ngón
 - Cử chỉ: chạm 2 lần vào chỗ trống để khoá máy, vuốt xuống để mở thông báo, vuốt 2 ngón xuống để mở Tìm kiếm
 
 ## Cài đặt
-Tải `packages/GridMate_2.2.0_rootless.deb`, mở bằng Filza hoặc Sileo, rồi respring.
+Tải `packages/GridMate_2.3.0_rootless.deb`, mở bằng Filza hoặc Sileo, rồi respring.
 Cài đặt nằm ở **Cài đặt → GridMate**.
 
 ## Build

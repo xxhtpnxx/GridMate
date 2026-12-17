@@ -4,7 +4,7 @@ ARCHS = arm64 arm64e
 include $(THEOS)/makefiles/common.mk
 
 BUNDLE_NAME = GridMatePrefs
-GridMatePrefs_FILES = GMRootListController.m
+GridMatePrefs_FILES = GMRootListController.m GMPairsController.m
 GridMatePrefs_FRAMEWORKS = UIKit
 GridMatePrefs_PRIVATE_FRAMEWORKS = Preferences FrontBoardServices SpringBoardServices
 GridMatePrefs_INSTALL_PATH = /Library/PreferenceBundles

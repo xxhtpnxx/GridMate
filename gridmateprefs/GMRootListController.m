@@ -62,7 +62,7 @@ static void doRespring(void) {
 
 - (void)resetDefaults {
     [self ask:@"Mặc định" message:@"Đưa mọi tuỳ chỉnh về mặc định?" ok:@"Đồng ý" action:^{
-        for (NSString *k in @[@"enabled", @"homeRows", @"homeCols", @"dockRows", @"dockCols", @"iconScale", @"dockRowHeight", @"homeHSpace", @"homeVSpace", @"homeTopOffset", @"dockHSpace", @"dockVSpace", @"hideDockBg", @"showDockLabels", @"hideHomeLabels", @"hideSearch", @"hidePageDots", @"scaleLabels", @"labelScale", @"badgeScale", @"lockLayout", @"editorGesture", @"gestureLock", @"gestureNotif", @"gestureSearch2", @"badgeCap", @"animSpeedOn", @"animSpeed", @"noHomeZoom", @"closeAllButton", @"closeAllKeepMusic", @"closeAllSize"])
+        for (NSString *k in @[@"enabled", @"homeRows", @"homeCols", @"dockRows", @"dockCols", @"iconScale", @"dockRowHeight", @"homeHSpace", @"homeVSpace", @"homeTopOffset", @"dockHSpace", @"dockVSpace", @"hideDockBg", @"showDockLabels", @"hideHomeLabels", @"hideSearch", @"hidePageDots", @"scaleLabels", @"labelScale", @"badgeScale", @"lockLayout", @"editorGesture", @"gestureLock", @"gestureNotif", @"gestureSearch2", @"badgeCap", @"animSpeedOn", @"animSpeed", @"noHomeZoom", @"closeAllButton", @"closeAllKeepMusic", @"closeAllSize", @"swipeUpEnabled", @"pageEffect", @"tapRipple", @"tapHaptic"])
             CFPreferencesSetAppValue((__bridge CFStringRef)k, NULL, CFSTR("com.gridmate.prefs"));
         CFPreferencesAppSynchronize(CFSTR("com.gridmate.prefs"));
         notify_post("com.gridmate.prefs/changed");

@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 #import "GMShared.h"
 
-typedef NS_ENUM(NSInteger, GMRowType) { GMSlider, GMIntSlider, GMSwitch, GMButton };
+typedef NS_ENUM(NSInteger, GMRowType) { GMSlider, GMIntSlider, GMSwitch, GMButton, GMChoice };
 
 static NSArray<NSString *> *sectionTitles(void) { return @[@"Màn hình", @"Dock", @"Icon", @"Khác"]; }
 
@@ -37,6 +37,10 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSwitch),    @"gestureLock",   @"Chạm 2 lần chỗ trống: khoá máy"],
             @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
             @[@(GMSwitch),    @"gestureSearch2",@"Vuốt 2 ngón xuống: Tìm kiếm"],
+            @[@(GMChoice),    @"pageEffect",    @"Hiệu ứng chuyển trang", @[@"Tắt", @"Khối", @"Mờ", @"Bay", @"Lật"]],
+            @[@(GMSwitch),    @"swipeUpEnabled",@"Vuốt lên icon: mở app phụ"],
+            @[@(GMSwitch),    @"tapRipple",     @"Gợn sóng khi chạm icon"],
+            @[@(GMSwitch),    @"tapHaptic",     @"Rung nhẹ khi chạm icon"],
             @[@(GMSwitch),    @"closeAllButton",@"Nút X đóng tất cả (đa nhiệm)"],
             @[@(GMSwitch),    @"closeAllKeepMusic", @"Giữ app đang phát nhạc"],
             @[@(GMSlider),    @"closeAllSize",  @"Cỡ nút X",              @28,  @60],
@@ -174,6 +178,16 @@ static NSInteger gLastTab;
             box.axis = UILayoutConstraintAxisVertical;
             box.spacing = 4;
             [_stack addArrangedSubview:box];
+        } else if (type == GMChoice) {
+            UILabel *name = [self label:title size:15];
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:row[3]];
+            seg.selectedSegmentIndex = [GMGetPref(key) integerValue];
+            [seg addTarget:self action:@selector(choiceChanged:) forControlEvents:UIControlEventValueChanged];
+            _rowInfo[[NSValue valueWithNonretainedObject:seg]] = @[@(type), key];
+            UIStackView *box = [[UIStackView alloc] initWithArrangedSubviews:@[name, seg]];
+            box.axis = UILayoutConstraintAxisVertical;
+            box.spacing = 6;
+            [_stack addArrangedSubview:box];
         } else if (type == GMSwitch) {
             UILabel *name = [self label:title size:15];
             UISwitch *sw = [UISwitch new];
@@ -219,6 +233,11 @@ static NSInteger gLastTab;
     GMRowType type = [info[0] integerValue];
     id v = type == GMIntSlider ? @((NSInteger)lround(s.value)) : @(round(s.value * 100) / 100.0);
     if (![GMGetPref(info[1]) isEqual:v]) GMSetPref(info[1], v);
+}
+
+- (void)choiceChanged:(UISegmentedControl *)seg {
+    NSArray *info = _rowInfo[[NSValue valueWithNonretainedObject:seg]];
+    GMSetPref(info[1], @(seg.selectedSegmentIndex));
 }
 
 - (void)switched:(UISwitch *)sw {
