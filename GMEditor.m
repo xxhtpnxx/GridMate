@@ -37,6 +37,8 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSwitch),    @"gestureLock",   @"Chạm 2 lần chỗ trống: khoá máy"],
             @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
             @[@(GMSwitch),    @"gestureSearch2",@"Vuốt 2 ngón xuống: Tìm kiếm"],
+            @[@(GMSwitch),    @"closeAllButton",@"Nút X đóng tất cả (đa nhiệm)"],
+            @[@(GMSwitch),    @"closeAllKeepMusic", @"Giữ app đang phát nhạc"],
             @[@(GMSwitch),    @"animSpeedOn",   @"Tăng tốc mở / đóng app"],
             @[@(GMSlider),    @"animSpeed",     @"Tốc độ (x lần)",        @1.0, @3.0],
             @[@(GMSwitch),    @"noHomeZoom",    @"Tắt màn hình chính thu nhỏ"],

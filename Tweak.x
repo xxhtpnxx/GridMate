@@ -1,4 +1,4 @@
-// GridMate 1.9 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.0 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -77,12 +77,12 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES };
     });
     return d;
 }
 
-static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom;
+static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom, closeAllButton, closeAllKeepMusic;
 static CGFloat animSpeed = 1.5;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
@@ -124,6 +124,8 @@ static void loadPrefs(void) {
     animSpeedOn    = [GMGetPref(@"animSpeedOn") boolValue];
     animSpeed      = MAX(1.0, MIN([GMGetPref(@"animSpeed") doubleValue], 3.0));
     noHomeZoom     = [GMGetPref(@"noHomeZoom") boolValue];
+    closeAllButton = [GMGetPref(@"closeAllButton") boolValue];
+    closeAllKeepMusic = [GMGetPref(@"closeAllKeepMusic") boolValue];
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -629,6 +631,141 @@ static void openEditorFromSettings(void) {
     UIView *root = gRootFolderView;
     if (root) GMEditorShow(root);
 }
+
+// ================= Nut X dong tat ca app trong da nhiem =================
+@interface SBMainSwitcherViewController : UIViewController
++ (instancetype)sharedInstance;
+- (BOOL)isMainSwitcherVisible;
+- (NSArray *)recentAppLayouts;
+- (void)_deleteAppLayout:(id)layout forReason:(NSInteger)reason;
+- (void)_deleteAppLayoutsMatchingBundleIdentifier:(NSString *)bundleID;
+@end
+@interface SBFluidSwitcherViewController : UIViewController
+@end
+@interface SBMediaController : NSObject
++ (instancetype)sharedInstance;
+- (id)nowPlayingApplication;
+@end
+
+static SBMainSwitcherViewController *mainSwitcher(void) {
+    Class c = NSClassFromString(@"SBMainSwitcherViewController");
+    return [c respondsToSelector:@selector(sharedInstance)] ? [c sharedInstance] : nil;
+}
+static NSArray *switcherLayouts(void) {
+    SBMainSwitcherViewController *m = mainSwitcher();
+    return [m respondsToSelector:@selector(recentAppLayouts)] ? [m recentAppLayouts] : @[];
+}
+static NSArray<NSString *> *bundleIDsOfLayout(id layout) {
+    NSMutableArray *ids = [NSMutableArray array];
+    id items = nil;
+    @try { items = [layout valueForKey:@"allItems"]; } @catch (NSException *e) {}
+    for (id item in ([items isKindOfClass:[NSArray class]] || [items isKindOfClass:[NSSet class]]) ? items : @[]) {
+        NSString *b = nil;
+        @try { b = [item valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
+        if ([b isKindOfClass:[NSString class]]) [ids addObject:b];
+    }
+    return ids;
+}
+static NSString *nowPlayingBundleID(void) {
+    Class c = NSClassFromString(@"SBMediaController");
+    id app = [c respondsToSelector:@selector(sharedInstance)] ? [[c sharedInstance] nowPlayingApplication] : nil;
+    NSString *b = nil;
+    @try { b = [app valueForKey:@"bundleIdentifier"]; } @catch (NSException *e) {}
+    return [b isKindOfClass:[NSString class]] ? b : nil;
+}
+
+static void GMCloseAllApps(void) {
+    SBMainSwitcherViewController *m = mainSwitcher();
+    if (!m) return;
+    NSString *music = closeAllKeepMusic ? nowPlayingBundleID() : nil;
+    for (id layout in [switcherLayouts() copy]) {
+        NSArray *ids = bundleIDsOfLayout(layout);
+        if (music && [ids containsObject:music]) continue;   // giu app dang phat nhac
+        if ([m respondsToSelector:@selector(_deleteAppLayout:forReason:)]) {
+            [m _deleteAppLayout:layout forReason:1];
+        } else if ([m respondsToSelector:@selector(_deleteAppLayoutsMatchingBundleIdentifier:)]) {
+            for (NSString *b in ids) [m _deleteAppLayoutsMatchingBundleIdentifier:b];
+        }
+    }
+}
+
+@interface GMCloseAllButton : UIButton
+@end
+@implementation GMCloseAllButton
+- (void)fire {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium];
+    [h impactOccurred];
+    [UIView animateWithDuration:0.12 animations:^{ self.transform = CGAffineTransformMakeScale(0.85, 0.85); }
+                     completion:^(BOOL f) { [UIView animateWithDuration:0.12 animations:^{ self.transform = CGAffineTransformIdentity; }]; }];
+    GMCloseAllApps();
+}
+@end
+
+static GMCloseAllButton *gCloseAll;
+static NSTimer *gCloseAllTimer;
+
+static BOOL switcherShowing(void) {
+    SBMainSwitcherViewController *m = mainSwitcher();
+    return [m respondsToSelector:@selector(isMainSwitcherVisible)] && [m isMainSwitcherVisible];
+}
+
+static void updateCloseAllButton(void) {
+    if (!gCloseAll) return;
+    BOOL show = enabled && closeAllButton && switcherShowing() && switcherLayouts().count > 0;
+    CGFloat target = show ? 1.0 : 0.0;
+    if (gCloseAll.alpha != target) [UIView animateWithDuration:0.2 animations:^{ gCloseAll.alpha = target; }];
+    gCloseAll.userInteractionEnabled = show;
+    if (show && gCloseAll.superview) [gCloseAll.superview bringSubviewToFront:gCloseAll];
+    // Trong luc dang hien: kiem tra lai dinh ky de an nut ngay khi thoat da nhiem
+    if (show && !gCloseAllTimer) {
+        gCloseAllTimer = [NSTimer scheduledTimerWithTimeInterval:0.3 repeats:YES block:^(NSTimer *t) { updateCloseAllButton(); }];
+    } else if (!show && gCloseAllTimer) {
+        [gCloseAllTimer invalidate];
+        gCloseAllTimer = nil;
+    }
+}
+
+static void attachCloseAll(UIView *host) {
+    if (!host) return;
+    if (!gCloseAll) {
+        gCloseAll = [GMCloseAllButton buttonWithType:UIButtonTypeCustom];
+        gCloseAll.frame = CGRectMake(0, 0, 56, 56);
+        gCloseAll.layer.cornerRadius = 28;
+        gCloseAll.clipsToBounds = YES;
+        UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        blur.frame = gCloseAll.bounds;
+        blur.userInteractionEnabled = NO;
+        [gCloseAll addSubview:blur];
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold];
+        UIImageView *x = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"xmark" withConfiguration:cfg]];
+        x.tintColor = UIColor.whiteColor;
+        x.center = CGPointMake(28, 28);
+        x.userInteractionEnabled = NO;
+        [gCloseAll addSubview:x];
+        gCloseAll.layer.borderWidth = 1;
+        gCloseAll.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.3].CGColor;
+        gCloseAll.alpha = 0;
+        [gCloseAll addTarget:gCloseAll action:@selector(fire) forControlEvents:UIControlEventTouchUpInside];
+    }
+    if (gCloseAll.superview != host) [host addSubview:gCloseAll];
+    CGRect b = host.bounds;
+    gCloseAll.center = CGPointMake(CGRectGetMidX(b), b.size.height - 34 - 28);
+    updateCloseAllButton();
+}
+
+%hook SBFluidSwitcherViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    attachCloseAll(((UIViewController *)self).view);
+}
+%end
+
+%hook SBMainSwitcherViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    updateCloseAllButton();
+}
+%end
 
 // ================= Gioi han so thong bao 99+ =================
 static id capBadge(id v) {

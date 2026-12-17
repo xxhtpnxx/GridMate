@@ -562,6 +562,42 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>Nút X tròn hiện ở cuối màn hình đa nhiệm, bấm để đóng tất cả app.</string>
+			<key>label</key>
+			<string>ĐA NHIỆM</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>closeAllButton</string>
+			<key>label</key>
+			<string>Nút X đóng tất cả app</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>closeAllKeepMusic</string>
+			<key>label</key>
+			<string>Giữ lại app đang phát nhạc</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>Tắt thu nhỏ: đóng app xong icon hiện ngay ở cỡ bình thường.</string>
 			<key>label</key>
 			<string>HIỆU ỨNG</string>
