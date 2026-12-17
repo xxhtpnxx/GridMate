@@ -1,4 +1,4 @@
-// GridMate 2.0 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.1 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -77,13 +77,13 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0 };
     });
     return d;
 }
 
 static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom, closeAllButton, closeAllKeepMusic;
-static CGFloat animSpeed = 1.5;
+static CGFloat animSpeed = 1.5, closeAllSize = 40;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
 static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
@@ -126,6 +126,7 @@ static void loadPrefs(void) {
     noHomeZoom     = [GMGetPref(@"noHomeZoom") boolValue];
     closeAllButton = [GMGetPref(@"closeAllButton") boolValue];
     closeAllKeepMusic = [GMGetPref(@"closeAllKeepMusic") boolValue];
+    closeAllSize   = MAX(28, MIN([GMGetPref(@"closeAllSize") doubleValue], 60));
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -725,31 +726,43 @@ static void updateCloseAllButton(void) {
     }
 }
 
+static UIImageView *gCloseAllX;
+static UIVisualEffectView *gCloseAllBlur;
+
+static void sizeCloseAll(void) {
+    CGFloat d = closeAllSize;
+    CGPoint c = gCloseAll.center;
+    gCloseAll.bounds = CGRectMake(0, 0, d, d);
+    gCloseAll.center = c;
+    gCloseAll.layer.cornerRadius = d / 2.0;
+    gCloseAllBlur.frame = gCloseAll.bounds;
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:d * 0.36 weight:UIImageSymbolWeightSemibold];
+    gCloseAllX.image = [UIImage systemImageNamed:@"xmark" withConfiguration:cfg];
+    [gCloseAllX sizeToFit];
+    gCloseAllX.center = CGPointMake(d / 2.0, d / 2.0);
+}
+
 static void attachCloseAll(UIView *host) {
     if (!host) return;
     if (!gCloseAll) {
         gCloseAll = [GMCloseAllButton buttonWithType:UIButtonTypeCustom];
-        gCloseAll.frame = CGRectMake(0, 0, 56, 56);
-        gCloseAll.layer.cornerRadius = 28;
         gCloseAll.clipsToBounds = YES;
-        UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
-        blur.frame = gCloseAll.bounds;
-        blur.userInteractionEnabled = NO;
-        [gCloseAll addSubview:blur];
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightSemibold];
-        UIImageView *x = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"xmark" withConfiguration:cfg]];
-        x.tintColor = UIColor.whiteColor;
-        x.center = CGPointMake(28, 28);
-        x.userInteractionEnabled = NO;
-        [gCloseAll addSubview:x];
+        gCloseAllBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
+        gCloseAllBlur.userInteractionEnabled = NO;
+        [gCloseAll addSubview:gCloseAllBlur];
+        gCloseAllX = [UIImageView new];
+        gCloseAllX.tintColor = UIColor.whiteColor;
+        gCloseAllX.userInteractionEnabled = NO;
+        [gCloseAll addSubview:gCloseAllX];
         gCloseAll.layer.borderWidth = 1;
         gCloseAll.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.3].CGColor;
         gCloseAll.alpha = 0;
         [gCloseAll addTarget:gCloseAll action:@selector(fire) forControlEvents:UIControlEventTouchUpInside];
     }
     if (gCloseAll.superview != host) [host addSubview:gCloseAll];
+    if (fabs(gCloseAll.bounds.size.width - closeAllSize) > 0.5) sizeCloseAll();
     CGRect b = host.bounds;
-    gCloseAll.center = CGPointMake(CGRectGetMidX(b), b.size.height - 34 - 28);
+    gCloseAll.center = CGPointMake(CGRectGetMidX(b), b.size.height - 36 - closeAllSize / 2.0);
     updateCloseAllButton();
 }
 
