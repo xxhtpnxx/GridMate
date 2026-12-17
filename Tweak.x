@@ -1,4 +1,4 @@
-// GridMate 1.8 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 1.9 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -77,12 +77,13 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO };
     });
     return d;
 }
 
-static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2;
+static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom;
+static CGFloat animSpeed = 1.5;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
 static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
@@ -119,6 +120,10 @@ static void loadPrefs(void) {
     gestureLock    = [GMGetPref(@"gestureLock") boolValue];
     gestureNotif   = [GMGetPref(@"gestureNotif") boolValue];
     gestureSearch2 = [GMGetPref(@"gestureSearch2") boolValue];
+    badgeCap       = [GMGetPref(@"badgeCap") boolValue];
+    animSpeedOn    = [GMGetPref(@"animSpeedOn") boolValue];
+    animSpeed      = MAX(1.0, MIN([GMGetPref(@"animSpeed") doubleValue], 3.0));
+    noHomeZoom     = [GMGetPref(@"noHomeZoom") boolValue];
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -625,7 +630,106 @@ static void openEditorFromSettings(void) {
     if (root) GMEditorShow(root);
 }
 
+// ================= Gioi han so thong bao 99+ =================
+static id capBadge(id v) {
+    if (!enabled || !badgeCap || !v) return v;
+    NSInteger n = 0;
+    if ([v isKindOfClass:[NSNumber class]]) n = [v integerValue];
+    else if ([v isKindOfClass:[NSString class]]) {
+        NSString *digits = [[(NSString *)v componentsSeparatedByCharactersInSet:
+            [[NSCharacterSet decimalDigitCharacterSet] invertedSet]] componentsJoinedByString:@""];
+        if (digits.length == [(NSString *)v stringByReplacingOccurrencesOfString:@"." withString:@""].length
+            && digits.length > 0) n = digits.integerValue;   // chi so (co the co dau cham ngan cach)
+    }
+    return n > 99 ? @"99+" : v;
+}
+
+// Chi hook khi chinh lop do co phuong thuc va phuong thuc tra ve object
+static void hookBadgeMethod(NSString *className, SEL sel) {
+    Class c = NSClassFromString(className);
+    if (!c) return;
+    unsigned int count = 0;
+    Method *list = class_copyMethodList(c, &count);
+    Method m = NULL;
+    for (unsigned int i = 0; i < count; i++) if (method_getName(list[i]) == sel) { m = list[i]; break; }
+    free(list);
+    if (!m) return;
+    char *ret = method_copyReturnType(m);
+    BOOL isObject = ret && ret[0] == '@';
+    free(ret);
+    if (!isObject) return;
+    IMP orig = method_getImplementation(m);
+    IMP repl = imp_implementationWithBlock(^id(id me) {
+        return capBadge(((id (*)(id, SEL))orig)(me, sel));
+    });
+    method_setImplementation(m, repl);
+}
+
+static void installBadgeCap(void) {
+    NSArray *classes = @[@"SBIcon", @"SBLeafIcon", @"SBApplicationIcon", @"SBFolderIcon", @"SBBookmarkIcon", @"SBWidgetIcon"];
+    NSArray *sels = @[@"badgeNumberOrString", @"displayedBadgeValue", @"badgeValueForDisplay"];
+    for (NSString *cn in classes)
+        for (NSString *sn in sels) hookBadgeMethod(cn, NSSelectorFromString(sn));
+}
+
+// ================= Hieu ung mo / dong app =================
+#import <mach-o/dyld.h>
+static BOOL ownMethod(Class c, SEL sel, Method *out) {
+    unsigned int count = 0;
+    Method *list = class_copyMethodList(c, &count);
+    Method m = NULL;
+    for (unsigned int i = 0; i < count; i++) if (method_getName(list[i]) == sel) { m = list[i]; break; }
+    free(list);
+    if (!m) return NO;
+    char *ret = method_copyReturnType(m);
+    BOOL isDouble = ret && ret[0] == 'd';
+    free(ret);
+    if (isDouble && out) *out = m;
+    return isDouble;
+}
+static void hookDouble(Class c, SEL sel, double (^fn)(double orig)) {
+    Method m = NULL;
+    if (!c || !ownMethod(c, sel, &m)) return;
+    IMP orig = method_getImplementation(m);
+    IMP repl = imp_implementationWithBlock(^double(id me) {
+        return fn(((double (*)(id, SEL))orig)(me, sel));
+    });
+    method_setImplementation(m, repl);
+}
+
+static void installAnimationHooks(void) {
+    // 1) Tang toc: hieu ung "fluid" cua SpringBoard (mo/dong app, app switcher...)
+    double (^faster)(double) = ^double(double v) {
+        return (enabled && animSpeedOn && v > 0) ? v / animSpeed : v;
+    };
+    for (NSString *cn in @[@"SBFFluidBehaviorSettings", @"SBFluidBehaviorSettings"]) {
+        Class c = NSClassFromString(cn);
+        hookDouble(c, @selector(response), faster);
+        hookDouble(c, NSSelectorFromString(@"trackingResponse"), faster);
+    }
+
+    // 2) Bo hieu ung man hinh chinh thu nho/phong lai khi mo, dong app.
+    //    Cac "modifier" cua app switcher nam trong file SpringBoard: tim lop nao tu dinh nghia
+    //    homeScreenScale / wallpaperScale va ep ve 1.0 khi bat tuy chon.
+    double (^noZoom)(double) = ^double(double v) { return (enabled && noHomeZoom) ? 1.0 : v; };
+    const char *image = class_getImageName(NSClassFromString(@"SpringBoard"));
+    if (!image) return;
+    unsigned int n = 0;
+    const char **names = objc_copyClassNamesForImage(image, &n);
+    SEL s1 = NSSelectorFromString(@"homeScreenScale");
+    SEL s2 = NSSelectorFromString(@"wallpaperScale");
+    for (unsigned int i = 0; i < n; i++) {
+        if (!strstr(names[i], "Modifier") && !strstr(names[i], "HomeScreen")) continue;
+        Class c = objc_getClass(names[i]);
+        hookDouble(c, s1, noZoom);
+        hookDouble(c, s2, noZoom);
+    }
+    free(names);
+}
+
 %ctor {
+    installBadgeCap();
+    installAnimationHooks();
     loadPrefs();
     restoreIfNeeded();
     CFNotificationCenterRef c = CFNotificationCenterGetDarwinNotifyCenter();

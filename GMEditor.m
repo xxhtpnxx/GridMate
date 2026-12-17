@@ -30,12 +30,16 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSlider),    @"iconScale",     @"Kích thước icon",       @0.5, @1.3],
             @[@(GMSwitch),    @"scaleLabels",   @"Tên + thông báo nhỏ theo icon"],
             @[@(GMSlider),    @"labelScale",    @"Cỡ tên app",            @0.4, @1.3],
-            @[@(GMSlider),    @"badgeScale",    @"Cỡ số thông báo",       @0.4, @1.3] ];
+            @[@(GMSlider),    @"badgeScale",    @"Cỡ số thông báo",       @0.4, @1.3],
+            @[@(GMSwitch),    @"badgeCap",      @"Số thông báo tối đa 99+"] ];
         default: return @[
             @[@(GMSwitch),    @"enabled",       @"Bật GridMate"],
             @[@(GMSwitch),    @"gestureLock",   @"Chạm 2 lần chỗ trống: khoá máy"],
             @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
             @[@(GMSwitch),    @"gestureSearch2",@"Vuốt 2 ngón xuống: Tìm kiếm"],
+            @[@(GMSwitch),    @"animSpeedOn",   @"Tăng tốc mở / đóng app"],
+            @[@(GMSlider),    @"animSpeed",     @"Tốc độ (x lần)",        @1.0, @3.0],
+            @[@(GMSwitch),    @"noHomeZoom",    @"Tắt màn hình chính thu nhỏ"],
             @[@(GMSwitch),    @"lockLayout",    @"Khoá bố cục khi respring"],
             @[@(GMButton),    @"save",          @"Lưu cấu hình hiện tại"],
             @[@(GMButton),    @"restore",       @"Khôi phục cấu hình đã lưu"],
