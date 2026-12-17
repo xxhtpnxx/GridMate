@@ -1,0 +1,533 @@
+// GridMate 1.6 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import "GMShared.h"
+
+typedef struct SBIconImageInfo {
+    CGSize size;
+    CGFloat scale;
+    CGFloat continuousCornerRadius;
+} SBIconImageInfo;
+
+@interface SBIconListGridLayoutConfiguration : NSObject
+@end
+@interface SBIconListFlowLayout : NSObject
+- (SBIconListGridLayoutConfiguration *)layoutConfiguration;
+@end
+@interface SBIconView : UIView
+- (void)setLabelHidden:(BOOL)hidden;
+@end
+@interface SBIconListView : UIView
+@end
+@interface SBDockView : UIView
+@end
+@interface SBRootFolderView : UIView
+@end
+@interface SBFolderScrollAccessoryView : UIView
+@end
+@interface SBIconBadgeView : UIView
+@end
+@interface SBIconListView (GM)
+- (void)layoutIconsNow;
+@end
+@interface UIApplication (GM)
+- (void)_relaunchSpringBoardNow;
+@end
+@interface FBSSystemService : NSObject
++ (instancetype)sharedService;
+- (void)sendActions:(NSSet *)actions withResult:(id)result;
+@end
+@interface SBSRelaunchAction : NSObject
++ (instancetype)actionWithReason:(NSString *)reason options:(NSUInteger)options targetURL:(NSURL *)url;
+@end
+
+#define kSuite         CFSTR("com.gridmate.prefs")
+#define kNotifyPrefs   "com.gridmate.prefs/changed"
+#define kNotifySave    "com.gridmate/save"
+#define kNotifyRestore "com.gridmate/restore"
+#define kNotifyEditor  "com.gridmate/editor"
+
+static NSString *const kIconState   = @"/var/mobile/Library/SpringBoard/IconState.plist";
+static NSString *const kDesired     = @"/var/mobile/Library/SpringBoard/DesiredIconState.plist";
+static NSString *const kDir         = @"/var/mobile/Library/GridMate";
+static NSString *const kBackup      = @"/var/mobile/Library/GridMate/IconState.plist";
+static NSString *const kPrefsBackup = @"/var/mobile/Library/GridMate/Settings.plist";
+static NSString *const kRestoreFlag = @"/var/mobile/Library/GridMate/.restore";
+
+// ================= Cai dat =================
+NSDictionary *GMDefaults(void) {
+    static NSDictionary *d;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        d = @{ @"enabled": @YES, @"homeRows": @6, @"homeCols": @4, @"dockRows": @1, @"dockCols": @4,
+               @"iconScale": @1.0, @"dockRowHeight": @90.0,
+               @"homeHSpace": @0.0, @"homeVSpace": @0.0, @"homeTopOffset": @0.0,
+               @"dockHSpace": @0.0, @"dockVSpace": @0.0,
+               @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
+               @"hideSearch": @NO, @"hidePageDots": @NO,
+               @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
+               @"lockLayout": @NO, @"editorGesture": @YES };
+    });
+    return d;
+}
+
+static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture;
+static NSInteger homeRows, homeCols, dockRows, dockCols;
+static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
+static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
+
+id GMGetPref(NSString *key) {
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, kSuite));
+    return v ?: GMDefaults()[key];
+}
+
+static void loadPrefs(void) {
+    CFPreferencesAppSynchronize(kSuite);
+    enabled        = [GMGetPref(@"enabled") boolValue];
+    homeRows       = MAX(1, MIN([GMGetPref(@"homeRows") integerValue], 12));
+    homeCols       = MAX(1, MIN([GMGetPref(@"homeCols") integerValue], 10));
+    dockRows       = MAX(1, MIN([GMGetPref(@"dockRows") integerValue], 4));
+    dockCols       = MAX(1, MIN([GMGetPref(@"dockCols") integerValue], 10));
+    iconScale      = MAX(0.5, MIN([GMGetPref(@"iconScale") doubleValue], 1.5));
+    labelScale     = MAX(0.3, MIN([GMGetPref(@"labelScale") doubleValue], 1.5));
+    badgeScale     = MAX(0.3, MIN([GMGetPref(@"badgeScale") doubleValue], 1.5));
+    dockRowHeight  = [GMGetPref(@"dockRowHeight") doubleValue];
+    homeHSpace     = [GMGetPref(@"homeHSpace") doubleValue];
+    homeVSpace     = [GMGetPref(@"homeVSpace") doubleValue];
+    homeTopOffset  = [GMGetPref(@"homeTopOffset") doubleValue];
+    dockHSpace     = [GMGetPref(@"dockHSpace") doubleValue];
+    dockVSpace     = [GMGetPref(@"dockVSpace") doubleValue];
+    hideDockBg     = [GMGetPref(@"hideDockBg") boolValue];
+    showDockLabels = [GMGetPref(@"showDockLabels") boolValue];
+    hideHomeLabels = [GMGetPref(@"hideHomeLabels") boolValue];
+    hideSearch     = [GMGetPref(@"hideSearch") boolValue];
+    hidePageDots   = [GMGetPref(@"hidePageDots") boolValue];
+    scaleLabels    = [GMGetPref(@"scaleLabels") boolValue];
+    lockLayout     = [GMGetPref(@"lockLayout") boolValue];
+    editorGesture  = [GMGetPref(@"editorGesture") boolValue];
+}
+
+// ================= Theo doi cac view de cap nhat truc tiep =================
+static NSHashTable *gListViews, *gDockViews, *gAccessoryViews, *gHiddenBySearch;
+static __weak UIView *gRootFolderView;
+
+static void track(NSHashTable * __strong *table, id obj) {
+    if (!*table) *table = [NSHashTable weakObjectsHashTable];
+    [*table addObject:obj];
+}
+
+typedef NS_ENUM(NSInteger, GMLocation) { GMOther, GMRoot, GMDock };
+static char kLocationKey;
+
+static GMLocation locationFromString(NSString *loc) {
+    if (![loc isKindOfClass:[NSString class]]) return GMOther;
+    if ([loc isEqualToString:@"SBIconLocationRoot"]) return GMRoot;
+    if ([loc rangeOfString:@"Dock"].location != NSNotFound) return GMDock;
+    return GMOther;
+}
+static GMLocation locationOf(id config) {
+    return locationFromString(objc_getAssociatedObject(config, &kLocationKey));
+}
+static GMLocation iconViewLocation(UIView *iv) {
+    NSString *loc = nil;
+    @try { if ([iv respondsToSelector:@selector(location)]) loc = [iv valueForKey:@"location"]; } @catch (NSException *e) {}
+    return locationFromString(loc);
+}
+static BOOL isClass(UIView *v, NSString *name) {
+    Class c = NSClassFromString(name);
+    return c && [v isKindOfClass:c];
+}
+static BOOL nameHas(UIView *v, NSString *part) {
+    return [NSStringFromClass([v class]) rangeOfString:part].location != NSNotFound;
+}
+static UIView *iconViewAncestor(UIView *v) {
+    for (UIView *s = v.superview; s; s = s.superview) if (isClass(s, @"SBIconView")) return s;
+    return nil;
+}
+static BOOL insideDock(UIView *v) {
+    for (UIView *s = v.superview; s; s = s.superview) if (isClass(s, @"SBDockView")) return YES;
+    return NO;
+}
+
+// ================= Luoi: hang, cot, icon, khoang cach =================
+%hook SBHDefaultIconListLayoutProvider
+- (id)makeLayoutForIconLocation:(NSString *)location {
+    id layout = %orig;
+    if ([layout respondsToSelector:@selector(layoutConfiguration)]) {
+        id config = [layout layoutConfiguration];
+        if (config) objc_setAssociatedObject(config, &kLocationKey, location, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return layout;
+}
+%end
+
+%hook SBIconListGridLayoutConfiguration
+- (NSUInteger)numberOfPortraitRows {
+    if (!enabled) return %orig;
+    switch (locationOf(self)) {
+        case GMRoot: return homeRows;
+        case GMDock: return dockRows;
+        default:     return %orig;
+    }
+}
+- (NSUInteger)numberOfPortraitColumns {
+    if (!enabled) return %orig;
+    switch (locationOf(self)) {
+        case GMRoot: return homeCols;
+        case GMDock: return dockCols;
+        default:     return %orig;
+    }
+}
+- (SBIconImageInfo)iconImageInfo {
+    SBIconImageInfo info = %orig;
+    if (enabled && iconScale != 1.0 && locationOf(self) != GMOther) {
+        info.size.width  *= iconScale;
+        info.size.height *= iconScale;
+        info.continuousCornerRadius *= iconScale;
+    }
+    return info;
+}
+// Man hinh chinh: icon chia deu trong vung le => doi le = doi khoang cach
+- (UIEdgeInsets)portraitLayoutInsets {
+    UIEdgeInsets in = %orig;
+    if (!enabled || locationOf(self) != GMRoot) return in;
+    CGFloat dx = homeHSpace * MAX(homeCols - 1, 0) / 2.0;
+    CGFloat dy = homeVSpace * MAX(homeRows - 1, 0) / 2.0;
+    in.left -= dx; in.right -= dx;
+    in.top  -= dy; in.bottom -= dy;
+    in.top  += homeTopOffset; in.bottom -= homeTopOffset;
+    return in;
+}
+%end
+
+// ================= Dock: khoang cach hang/cot (dich tung icon) =================
+static void adjustDockSpacing(UIView *listView) {
+    if (!insideDock(listView)) return;
+    NSMutableArray<UIView *> *icons = [NSMutableArray array];
+    for (UIView *v in listView.subviews) if (isClass(v, @"SBIconView")) [icons addObject:v];
+    BOOL on = enabled && (dockHSpace != 0 || dockVSpace != 0);
+
+    NSMutableArray<NSNumber *> *xs = [NSMutableArray array], *ys = [NSMutableArray array];
+    void (^addUnique)(NSMutableArray *, CGFloat) = ^(NSMutableArray *arr, CGFloat val) {
+        for (NSNumber *n in arr) if (fabs(n.doubleValue - val) < 6) return;
+        [arr addObject:@(val)];
+    };
+    for (UIView *v in icons) { addUnique(xs, v.center.x); addUnique(ys, v.center.y); }
+    [xs sortUsingSelector:@selector(compare:)];
+    [ys sortUsingSelector:@selector(compare:)];
+    NSInteger (^indexOf)(NSArray *, CGFloat) = ^NSInteger(NSArray *arr, CGFloat val) {
+        for (NSInteger i = 0; i < (NSInteger)arr.count; i++) if (fabs([arr[i] doubleValue] - val) < 6) return i;
+        return 0;
+    };
+    for (UIView *v in icons) {
+        if (!on) { if (!CGAffineTransformIsIdentity(v.transform)) v.transform = CGAffineTransformIdentity; continue; }
+        CGFloat col = indexOf(xs, v.center.x), row = indexOf(ys, v.center.y);
+        CGFloat dx = (col - (xs.count - 1) / 2.0) * dockHSpace;
+        CGFloat dy = (row - (ys.count - 1) / 2.0) * dockVSpace;
+        v.transform = CGAffineTransformMakeTranslation(dx, dy);
+    }
+}
+
+%hook SBIconListView
+- (void)didMoveToWindow {
+    %orig;
+    if (((UIView *)self).window) track(&gListViews, self);
+}
+- (void)layoutSubviews {
+    %orig;
+    adjustDockSpacing((UIView *)self);
+}
+%end
+
+// ================= Ten app + so thong bao =================
+static BOOL wantLabelHidden(UIView *v, BOOL orig) {
+    if (!enabled) return orig;
+    switch (iconViewLocation(v)) {
+        case GMDock: return !showDockLabels;
+        case GMRoot: return hideHomeLabels ? YES : orig;
+        default:     return orig;
+    }
+}
+
+// Ten app ve bang anh trong layer con => dung sublayerTransform (SpringBoard khong dat lai)
+static void scaleLabelView(UIView *v, CGFloat sc) {
+    CATransform3D t = CATransform3DIdentity;
+    if (sc != 1.0) {
+        t = CATransform3DTranslate(t, 0, -(1 - sc) * v.bounds.size.height / 2.0, 0);
+        t = CATransform3DScale(t, sc, sc, 1);
+    }
+    if (!CATransform3DEqualToTransform(v.layer.sublayerTransform, t)) v.layer.sublayerTransform = t;
+}
+static CGFloat labelFactor(UIView *iconView) {
+    if (!enabled || iconViewLocation(iconView) == GMOther) return 1.0;
+    return (scaleLabels ? iconScale : 1.0) * labelScale;
+}
+static CGFloat badgeFactor(UIView *iconView) {
+    if (!iconView || !enabled || iconViewLocation(iconView) == GMOther) return 1.0;
+    return (scaleLabels ? MAX(iconScale, 0.6) : 1.0) * badgeScale;
+}
+static void walkIcon(UIView *root, UIView *iconView, int depth) {
+    if (depth > 4) return;
+    for (UIView *v in root.subviews) {
+        if (nameHas(v, @"Badge")) {
+            v.transform = CGAffineTransformIdentity; // di qua hook setTransform: ben duoi
+        } else if (nameHas(v, @"Label")) {
+            scaleLabelView(v, labelFactor(iconView));
+        } else {
+            walkIcon(v, iconView, depth + 1);
+        }
+    }
+}
+static void refreshIconView(UIView *iv) {
+    if (!isClass(iv, @"SBIconView")) return;
+    [(SBIconView *)iv setLabelHidden:NO];
+    walkIcon(iv, iv, 0);
+}
+
+%hook SBIconView
+- (void)setLabelHidden:(BOOL)hidden {
+    %orig(wantLabelHidden((UIView *)self, hidden));
+}
+- (BOOL)allowsLabelArea {
+    BOOL r = %orig;
+    if (enabled && showDockLabels && iconViewLocation((UIView *)self) == GMDock) return YES;
+    return r;
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (((UIView *)self).window) refreshIconView((UIView *)self);
+}
+- (void)layoutSubviews {
+    %orig;
+    walkIcon((UIView *)self, (UIView *)self, 0);
+}
+%end
+
+// So thong bao ve tren chinh layer cua no => phai scale ca view.
+// Moi lan SpringBoard dat transform (hieu ung hien badge...) ta nhan them he so.
+%hook SBIconBadgeView
+- (void)setTransform:(CGAffineTransform)t {
+    CGFloat f = badgeFactor(iconViewAncestor((UIView *)self));
+    %orig(f == 1.0 ? t : CGAffineTransformScale(t, f, f));
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (((UIView *)self).window) ((UIView *)self).transform = CGAffineTransformIdentity;
+}
+%end
+
+// ================= Dock: chieu cao + nen =================
+static void applyDockBg(UIView *dock) {
+    BOOL hide = enabled && hideDockBg;
+    for (UIView *v in dock.subviews) {
+        if (nameHas(v, @"IconList")) continue;
+        if (nameHas(v, @"Material") || nameHas(v, @"Background") || nameHas(v, @"Backdrop") || nameHas(v, @"Platter"))
+            v.hidden = hide;
+    }
+    @try {
+        UIView *bg = [dock valueForKey:@"backgroundView"];
+        if ([bg isKindOfClass:[UIView class]]) bg.hidden = hide;
+    } @catch (NSException *e) {}
+}
+
+%hook SBDockView
+- (double)dockHeight {
+    double h = %orig;
+    if (enabled && dockRows > 1) h += (dockRows - 1) * (dockRowHeight * MAX(iconScale, 0.7) + dockVSpace);
+    return h;
+}
+- (void)setBackgroundAlpha:(double)a {
+    %orig((enabled && hideDockBg) ? 0.0 : a);
+}
+- (void)layoutSubviews {
+    %orig;
+    applyDockBg((UIView *)self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (((UIView *)self).window) { track(&gDockViews, self); applyDockBg((UIView *)self); }
+}
+%end
+
+// ================= O Tim kiem + cham trang =================
+static BOOL isPageControl(UIView *v) {
+    return [v isKindOfClass:[UIPageControl class]] || nameHas(v, @"PageControl");
+}
+static BOOL containsPageControl(UIView *v) {
+    if (isPageControl(v)) return YES;
+    for (UIView *c in v.subviews) if (containsPageControl(c)) return YES;
+    return NO;
+}
+static void gmHide(UIView *v) {
+    if (!v.hidden) { v.hidden = YES; track(&gHiddenBySearch, v); }
+}
+static void stripBackgrounds(UIView *root) {
+    for (UIView *v in root.subviews) {
+        if (nameHas(v, @"Platter") || nameHas(v, @"Material") || nameHas(v, @"Background") ||
+            nameHas(v, @"Backdrop") || nameHas(v, @"VisualEffect")) gmHide(v);
+        else stripBackgrounds(v);
+    }
+}
+static void hideSearchViews(UIView *root) {
+    for (UIView *v in root.subviews) {
+        if (isPageControl(v)) {
+            if (hidePageDots) gmHide(v);
+            else {
+                if ([v isKindOfClass:[UIPageControl class]])
+                    ((UIPageControl *)v).backgroundStyle = UIPageControlBackgroundStyleMinimal;
+                stripBackgrounds(v);
+            }
+        } else if (containsPageControl(v)) {
+            hideSearchViews(v);
+        } else {
+            gmHide(v);
+        }
+    }
+}
+static void updateAccessoryView(UIView *acc) {
+    if (enabled && (hideSearch || hidePageDots)) {
+        hideSearchViews(acc);
+    } else if (gHiddenBySearch.count) {
+        for (UIView *v in gHiddenBySearch.allObjects) v.hidden = NO;
+        [gHiddenBySearch removeAllObjects];
+    }
+}
+
+%hook SBFolderScrollAccessoryView
+- (void)layoutSubviews {
+    %orig;
+    updateAccessoryView((UIView *)self);
+}
+- (void)didMoveToWindow {
+    %orig;
+    if (((UIView *)self).window) { track(&gAccessoryViews, self); updateAccessoryView((UIView *)self); }
+}
+%end
+
+// ================= Cap nhat truc tiep =================
+static void GMRelayoutAll(void) {
+    for (UIView *lv in gListViews.allObjects) {
+        if ([lv respondsToSelector:@selector(layoutIconsNow)]) [lv performSelector:@selector(layoutIconsNow)];
+        [lv setNeedsLayout];
+        for (UIView *iv in lv.subviews) { refreshIconView(iv); [iv setNeedsLayout]; }
+        [lv layoutIfNeeded];
+        adjustDockSpacing(lv);
+    }
+    for (UIView *d in gDockViews.allObjects) {
+        applyDockBg(d);
+        [d setNeedsLayout];
+        [d.superview setNeedsLayout];
+        [d.superview layoutIfNeeded];
+    }
+    for (UIView *a in gAccessoryViews.allObjects) updateAccessoryView(a);
+}
+
+void GMSetPref(NSString *key, id value) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)value, kSuite);
+    CFPreferencesAppSynchronize(kSuite);
+    loadPrefs();
+    GMRelayoutAll();
+}
+
+static void prefsChanged(void) {
+    loadPrefs();
+    GMRelayoutAll();
+}
+
+// ================= Luu / khoi phuc bo cuc =================
+static void ensureDir(void) {
+    [[NSFileManager defaultManager] createDirectoryAtPath:kDir withIntermediateDirectories:YES attributes:nil error:nil];
+}
+static void copyOver(NSString *src, NSString *dst) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:src]) return;
+    [fm removeItemAtPath:dst error:nil];
+    [fm copyItemAtPath:src toPath:dst error:nil];
+}
+
+void GMSaveLayout(void) {
+    ensureDir();
+    copyOver(kIconState, kBackup);
+    CFPreferencesAppSynchronize(kSuite);
+    NSMutableDictionary *s = [NSMutableDictionary dictionary];
+    for (NSString *k in GMDefaults()) s[k] = GMGetPref(k);
+    [s writeToFile:kPrefsBackup atomically:YES];
+}
+
+static void markRestore(void) {
+    ensureDir();
+    [[NSData data] writeToFile:kRestoreFlag atomically:YES];
+    NSDictionary *s = [NSDictionary dictionaryWithContentsOfFile:kPrefsBackup];
+    for (NSString *k in s) CFPreferencesSetAppValue((__bridge CFStringRef)k, (__bridge CFPropertyListRef)s[k], kSuite);
+    CFPreferencesAppSynchronize(kSuite);
+}
+
+void GMRespring(void) {
+    id app = [UIApplication sharedApplication];
+    if ([app respondsToSelector:@selector(_relaunchSpringBoardNow)]) {
+        [app performSelector:@selector(_relaunchSpringBoardNow)];
+        return;
+    }
+    Class relaunch = NSClassFromString(@"SBSRelaunchAction");
+    Class service  = NSClassFromString(@"FBSSystemService");
+    id action = [relaunch actionWithReason:@"RestartRenderServer" options:4 targetURL:nil];
+    [[service sharedService] sendActions:[NSSet setWithObject:action] withResult:nil];
+}
+
+void GMRestoreAndRespring(void) {
+    markRestore();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ GMRespring(); });
+}
+
+// Chay truoc khi SpringBoard doc bo cuc icon
+static void restoreIfNeeded(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    BOOL once = [fm fileExistsAtPath:kRestoreFlag];
+    if ((once || (enabled && lockLayout)) && [fm fileExistsAtPath:kBackup]) {
+        copyOver(kBackup, kIconState);
+        [fm removeItemAtPath:kDesired error:nil];
+    }
+    if (once) [fm removeItemAtPath:kRestoreFlag error:nil];
+}
+
+// ================= Mo bang chinh: cham 2 lan bang 2 ngon =================
+@interface GMGestureTarget : NSObject
+@end
+@implementation GMGestureTarget
++ (instancetype)shared { static GMGestureTarget *t; static dispatch_once_t o; dispatch_once(&o, ^{ t = [self new]; }); return t; }
+- (void)handle:(UITapGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateRecognized && editorGesture) GMEditorToggle(g.view);
+}
+@end
+
+static char kGestureKey;
+%hook SBRootFolderView
+- (void)didMoveToWindow {
+    %orig;
+    UIView *me = (UIView *)self;
+    if (!me.window) return;
+    gRootFolderView = me;
+    if (objc_getAssociatedObject(me, &kGestureKey)) return;
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[GMGestureTarget shared] action:@selector(handle:)];
+    tap.numberOfTouchesRequired = 2;
+    tap.numberOfTapsRequired = 2;
+    tap.cancelsTouchesInView = NO;
+    [me addGestureRecognizer:tap];
+    objc_setAssociatedObject(me, &kGestureKey, tap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+%end
+
+static void openEditorFromSettings(void) {
+    UIView *root = gRootFolderView;
+    if (root) GMEditorShow(root);
+}
+
+%ctor {
+    loadPrefs();
+    restoreIfNeeded();
+    CFNotificationCenterRef c = CFNotificationCenterGetDarwinNotifyCenter();
+    CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)prefsChanged, CFSTR(kNotifyPrefs), NULL, CFNotificationSuspensionBehaviorCoalesce);
+    CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)GMSaveLayout, CFSTR(kNotifySave), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)markRestore, CFSTR(kNotifyRestore), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)openEditorFromSettings, CFSTR(kNotifyEditor), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+}

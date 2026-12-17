@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key><string>GridMate</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>footerText</key><string>Sau khi chinh, bam Respring de ap dung.</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSSwitchCell</string>
+			<key>label</key><string>Bat GridMate</string>
+			<key>key</key><string>enabled</string>
+			<key>default</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Man hinh chinh - So hang</string></dict>
+		<dict>
+			<key>cell</key><string>PSSliderCell</string>
+			<key>key</key><string>homeRows</string>
+			<key>default</key><integer>6</integer>
+			<key>min</key><integer>3</integer><key>max</key><integer>9</integer>
+			<key>isSegmented</key><true/><key>segmentCount</key><integer>6</integer>
+			<key>showValue</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Man hinh chinh - So cot</string></dict>
+		<dict>
+			<key>cell</key><string>PSSliderCell</string>
+			<key>key</key><string>homeCols</string>
+			<key>default</key><integer>4</integer>
+			<key>min</key><integer>3</integer><key>max</key><integer>7</integer>
+			<key>isSegmented</key><true/><key>segmentCount</key><integer>4</integer>
+			<key>showValue</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Kich thuoc icon (x lan)</string></dict>
+		<dict>
+			<key>cell</key><string>PSSliderCell</string>
+			<key>key</key><string>iconScale</string>
+			<key>default</key><real>1.0</real>
+			<key>min</key><real>0.6</real><key>max</key><real>1.3</real>
+			<key>showValue</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Dock - So hang</string></dict>
+		<dict>
+			<key>cell</key><string>PSSegmentCell</string>
+			<key>key</key><string>dockRows</string>
+			<key>default</key><integer>1</integer>
+			<key>validValues</key><array><integer>1</integer><integer>2</integer><integer>3</integer><integer>4</integer></array>
+			<key>validTitles</key><array><string>1</string><string>2</string><string>3</string><string>4</string></array>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string><key>label</key><string>Dock - So cot</string></dict>
+		<dict>
+			<key>cell</key><string>PSSliderCell</string>
+			<key>key</key><string>dockCols</string>
+			<key>default</key><integer>4</integer>
+			<key>min</key><integer>3</integer><key>max</key><integer>7</integer>
+			<key>isSegmented</key><true/><key>segmentCount</key><integer>4</integer>
+			<key>showValue</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict>
+			<key>cell</key><string>PSGroupCell</string>
+			<key>label</key><string>Dock - Chieu cao moi hang them</string>
+			<key>footerText</key><string>Chinh neu hang Dock bi chong len nhau hoac qua thua.</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSSliderCell</string>
+			<key>key</key><string>dockRowHeight</string>
+			<key>default</key><real>90</real>
+			<key>min</key><real>60</real><key>max</key><real>120</real>
+			<key>showValue</key><true/>
+			<key>defaults</key><string>com.gridmate.prefs</string>
+			<key>PostNotification</key><string>com.gridmate.prefs/changed</string>
+		</dict>
+
+		<dict><key>cell</key><string>PSGroupCell</string></dict>
+		<dict>
+			<key>cell</key><string>PSButtonCell</string>
+			<key>label</key><string>Respring</string>
+			<key>action</key><string>respring</string>
+		</dict>
+		<dict>
+			<key>cell</key><string>PSButtonCell</string>
+			<key>label</key><string>Khoi phuc mac dinh</string>
+			<key>action</key><string>resetDefaults</string>
+		</dict>
+	</array>
+</dict>
+</plist>
