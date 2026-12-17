@@ -1,4 +1,4 @@
-// GridMate 1.6 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 1.7 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -37,6 +37,17 @@ typedef struct SBIconImageInfo {
 + (instancetype)sharedService;
 - (void)sendActions:(NSSet *)actions withResult:(id)result;
 @end
+@interface UIApplication (GMLock)
+- (void)_simulateLockButtonPress;
+@end
+@interface SBLockScreenManager : NSObject
++ (instancetype)sharedInstance;
+- (void)lockUIFromSource:(int)source withOptions:(id)options;
+@end
+@interface SBCoverSheetPresentationManager : NSObject
++ (instancetype)sharedInstance;
+- (void)setCoverSheetPresented:(BOOL)presented animated:(BOOL)animated withCompletion:(id)completion;
+@end
 @interface SBSRelaunchAction : NSObject
 + (instancetype)actionWithReason:(NSString *)reason options:(NSUInteger)options targetURL:(NSURL *)url;
 @end
@@ -66,12 +77,12 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES };
     });
     return d;
 }
 
-static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture;
+static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
 static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
@@ -105,6 +116,8 @@ static void loadPrefs(void) {
     scaleLabels    = [GMGetPref(@"scaleLabels") boolValue];
     lockLayout     = [GMGetPref(@"lockLayout") boolValue];
     editorGesture  = [GMGetPref(@"editorGesture") boolValue];
+    gestureLock    = [GMGetPref(@"gestureLock") boolValue];
+    gestureNotif   = [GMGetPref(@"gestureNotif") boolValue];
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -405,6 +418,7 @@ static void updateAccessoryView(UIView *acc) {
 %end
 
 // ================= Cap nhat truc tiep =================
+static void updateSearchPull(UIView *root, int depth);
 static void GMRelayoutAll(void) {
     for (UIView *lv in gListViews.allObjects) {
         if ([lv respondsToSelector:@selector(layoutIconsNow)]) [lv performSelector:@selector(layoutIconsNow)];
@@ -420,6 +434,7 @@ static void GMRelayoutAll(void) {
         [d.superview layoutIfNeeded];
     }
     for (UIView *a in gAccessoryViews.allObjects) updateAccessoryView(a);
+    updateSearchPull(gRootFolderView, 0);
 }
 
 void GMSetPref(NSString *key, id value) {
@@ -490,13 +505,59 @@ static void restoreIfNeeded(void) {
     if (once) [fm removeItemAtPath:kRestoreFlag error:nil];
 }
 
-// ================= Mo bang chinh: cham 2 lan bang 2 ngon =================
-@interface GMGestureTarget : NSObject
+// ================= Cu chi tren man hinh chinh =================
+static void GMLockDevice(void) {
+    UIApplication *app = [UIApplication sharedApplication];
+    if ([app respondsToSelector:@selector(_simulateLockButtonPress)]) { [app _simulateLockButtonPress]; return; }
+    Class m = NSClassFromString(@"SBLockScreenManager");
+    if ([m respondsToSelector:@selector(sharedInstance)]) [[m sharedInstance] lockUIFromSource:1 withOptions:nil];
+}
+
+static void GMOpenNotifications(void) {
+    Class m = NSClassFromString(@"SBCoverSheetPresentationManager");
+    id mgr = [m respondsToSelector:@selector(sharedInstance)] ? [m sharedInstance] : nil;
+    if ([mgr respondsToSelector:@selector(setCoverSheetPresented:animated:withCompletion:)])
+        [mgr setCoverSheetPresented:YES animated:YES withCompletion:nil];
+}
+
+// Tat cu chi vuot xuong mo Tim kiem (Spotlight) khi dung vuot xuong mo thong bao
+static void updateSearchPull(UIView *root, int depth) {
+    if (!root || depth > 3) return;
+    BOOL off = enabled && gestureNotif;
+    for (UIGestureRecognizer *g in root.gestureRecognizers) {
+        NSString *d = NSStringFromClass([g.delegate class]) ?: @"";
+        NSString *n = g.name ?: @"";
+        NSString *c = NSStringFromClass([g class]);
+        BOOL isSearch = [d rangeOfString:@"Search"].location != NSNotFound || [d rangeOfString:@"Spotlight"].location != NSNotFound ||
+                        [n rangeOfString:@"Search"].location != NSNotFound || [n rangeOfString:@"Spotlight"].location != NSNotFound ||
+                        [c rangeOfString:@"Search"].location != NSNotFound;
+        if (isSearch) g.enabled = !off;
+    }
+    for (UIView *v in root.subviews) updateSearchPull(v, depth + 1);
+}
+
+@interface GMGestureTarget : NSObject <UIGestureRecognizerDelegate>
 @end
 @implementation GMGestureTarget
 + (instancetype)shared { static GMGestureTarget *t; static dispatch_once_t o; dispatch_once(&o, ^{ t = [self new]; }); return t; }
 - (void)handle:(UITapGestureRecognizer *)g {
     if (g.state == UIGestureRecognizerStateRecognized && editorGesture) GMEditorToggle(g.view);
+}
+- (void)handleLock:(UITapGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateRecognized && enabled && gestureLock) GMLockDevice();
+}
+- (void)handleSwipe:(UISwipeGestureRecognizer *)g {
+    if (g.state == UIGestureRecognizerStateRecognized && enabled && gestureNotif) GMOpenNotifications();
+}
+// Bo qua cham len icon va len bang chinh GridMate
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    for (UIView *v = touch.view; v; v = v.superview) {
+        if (isClass(v, @"SBIconView") || nameHas(v, @"GMEditorPanel") || [v isKindOfClass:[UIControl class]]) return NO;
+    }
+    return YES;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o {
+    return YES;
 }
 @end
 
@@ -507,13 +568,36 @@ static char kGestureKey;
     UIView *me = (UIView *)self;
     if (!me.window) return;
     gRootFolderView = me;
+    updateSearchPull(me, 0);
     if (objc_getAssociatedObject(me, &kGestureKey)) return;
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:[GMGestureTarget shared] action:@selector(handle:)];
-    tap.numberOfTouchesRequired = 2;
-    tap.numberOfTapsRequired = 2;
-    tap.cancelsTouchesInView = NO;
-    [me addGestureRecognizer:tap];
-    objc_setAssociatedObject(me, &kGestureKey, tap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    GMGestureTarget *t = [GMGestureTarget shared];
+
+    UITapGestureRecognizer *editor = [[UITapGestureRecognizer alloc] initWithTarget:t action:@selector(handle:)];
+    editor.numberOfTouchesRequired = 2;
+    editor.numberOfTapsRequired = 2;
+    editor.cancelsTouchesInView = NO;
+    editor.delegate = t;
+    [me addGestureRecognizer:editor];
+
+    UITapGestureRecognizer *lock = [[UITapGestureRecognizer alloc] initWithTarget:t action:@selector(handleLock:)];
+    lock.numberOfTouchesRequired = 1;
+    lock.numberOfTapsRequired = 2;
+    lock.cancelsTouchesInView = NO;
+    lock.delegate = t;
+    [lock requireGestureRecognizerToFail:editor];
+    [me addGestureRecognizer:lock];
+
+    UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:t action:@selector(handleSwipe:)];
+    swipe.direction = UISwipeGestureRecognizerDirectionDown;
+    swipe.cancelsTouchesInView = NO;
+    swipe.delegate = t;
+    [me addGestureRecognizer:swipe];
+
+    objc_setAssociatedObject(me, &kGestureKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+- (void)layoutSubviews {
+    %orig;
+    updateSearchPull((UIView *)self, 0);
 }
 %end
 

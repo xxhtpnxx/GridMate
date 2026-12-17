@@ -1,6 +1,6 @@
 Package: com.gridmate.tweak
 Name: GridMate
-Version: 1.6.0
+Version: 1.7.0
 Architecture: iphoneos-arm64
 Description: Tuy chinh luoi man hinh chinh va Dock: hang, cot, icon, khoang cach, nen Dock, ten icon, an o Tim kiem, luu bo cuc.
 Maintainer: You

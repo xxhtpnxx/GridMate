@@ -33,6 +33,8 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSlider),    @"badgeScale",    @"Cỡ số thông báo",       @0.4, @1.3] ];
         default: return @[
             @[@(GMSwitch),    @"enabled",       @"Bật GridMate"],
+            @[@(GMSwitch),    @"gestureLock",   @"Chạm 2 lần chỗ trống: khoá máy"],
+            @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
             @[@(GMSwitch),    @"lockLayout",    @"Khoá bố cục khi respring"],
             @[@(GMButton),    @"save",          @"Lưu cấu hình hiện tại"],
             @[@(GMButton),    @"restore",       @"Khôi phục cấu hình đã lưu"],
