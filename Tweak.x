@@ -1,7 +1,8 @@
-// GridMate 2.3 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.4 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
+#import <LocalAuthentication/LocalAuthentication.h>
 
 typedef struct SBIconImageInfo {
     CGSize size;
@@ -77,14 +78,16 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES };
     });
     return d;
 }
 
 static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2, badgeCap, animSpeedOn, noHomeZoom, closeAllButton, closeAllKeepMusic;
 static CGFloat animSpeed = 1.5, closeAllSize = 40;
-static BOOL swipeUpEnabled = YES, tapRipple = YES, tapHaptic = YES;
+static BOOL swipeUpEnabled = YES, tapRipple = YES, tapHaptic = YES, lockEnabled = YES, lockBlurSwitcher = YES, lockPairs = YES;
+static NSInteger lockRelock = 1, lockMinutes = 5;
+static NSSet *gLockedApps;
 static NSInteger pageEffect = 0;
 static NSDictionary *gPairs;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
@@ -134,6 +137,13 @@ static void loadPrefs(void) {
     pageEffect     = MAX(0, MIN([GMGetPref(@"pageEffect") integerValue], 4));
     tapRipple      = [GMGetPref(@"tapRipple") boolValue];
     tapHaptic      = [GMGetPref(@"tapHaptic") boolValue];
+    lockEnabled    = [GMGetPref(@"lockEnabled") boolValue];
+    lockRelock     = [GMGetPref(@"lockRelock") integerValue];
+    lockMinutes    = MAX(1, [GMGetPref(@"lockMinutes") integerValue]);
+    lockBlurSwitcher = [GMGetPref(@"lockBlurSwitcher") boolValue];
+    lockPairs      = [GMGetPref(@"lockPairs") boolValue];
+    id la = GMGetPref(@"lockedApps");
+    gLockedApps = [la isKindOfClass:[NSArray class]] ? [NSSet setWithArray:la] : [NSSet set];
     id pairs = GMGetPref(@"swipePairs");
     gPairs = [pairs isKindOfClass:[NSDictionary class]] ? pairs : @{};
 }
@@ -149,6 +159,9 @@ static void track(NSHashTable * __strong *table, id obj) {
 
 typedef NS_ENUM(NSInteger, GMLocation) { GMOther, GMRoot, GMDock };
 static void attachIconSwipe(UIView *iv);
+static BOOL GMIsLocked(NSString *bid);
+static void GMRequireAuth(NSString *bid, void (^proceed)(void));
+static void updateSwitcherBlur(UIView *container);
 static char kLocationKey;
 
 static GMLocation locationFromString(NSString *loc) {
@@ -840,6 +853,7 @@ static SBFluidSwitcherViewController *fluidVCFor(UIView *v) {
     } else {
         startCloseAllWatch();
     }
+    updateSwitcherBlur((UIView *)self);
 }
 %end
 
@@ -876,9 +890,16 @@ static NSString *bundleIDOfIconView(UIView *iv) {
     a.additive = YES;
     a.duration = 0.25;
     [g.view.layer addAnimation:a forKey:@"gmSwipeUp"];
-    UIApplication *app = [UIApplication sharedApplication];
-    if ([app respondsToSelector:@selector(launchApplicationWithIdentifier:suspended:)])
-        [app launchApplicationWithIdentifier:alt suspended:NO];
+    NSString *main = bundleIDOfIconView(g.view);
+    void (^launch)(void) = ^{
+        UIApplication *app = [UIApplication sharedApplication];
+        if ([app respondsToSelector:@selector(launchApplicationWithIdentifier:suspended:)])
+            [app launchApplicationWithIdentifier:alt suspended:NO];
+    };
+    // App phu bi khoa, hoac app chinh bi khoa va bat "khoa ca app phu"
+    NSString *need = GMIsLocked(alt) ? alt : ((lockPairs && GMIsLocked(main)) ? main : nil);
+    if (need) GMRequireAuth(need, ^{ if (need != alt && GMIsLocked(alt)) GMRequireAuth(alt, launch); else launch(); });
+    else launch();
 }
 @end
 
@@ -1032,6 +1053,100 @@ static void installRippleHook(void) {
     if (!class_addMethod(c, sel, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
 }
 
+// ================= Khoa app bang Face ID / mat ma iPhone =================
+// lockRelock: 0 = moi lan mo, 1 = den khi khoa may, 2 = sau lockMinutes phut
+static NSMutableDictionary<NSString *, NSDate *> *gUnlocked;
+static BOOL gAuthInProgress;
+
+static BOOL GMIsLocked(NSString *bid) {
+    if (!enabled || !lockEnabled || !bid || ![gLockedApps containsObject:bid]) return NO;
+    NSDate *t = gUnlocked[bid];
+    if (!t) return YES;
+    if (lockRelock == 0) return YES;
+    if (lockRelock == 2 && -[t timeIntervalSinceNow] > lockMinutes * 60) return YES;
+    return NO;
+}
+
+static void GMRequireAuth(NSString *bid, void (^proceed)(void)) {
+    if (!GMIsLocked(bid)) { proceed(); return; }
+    if (gAuthInProgress) return;
+    gAuthInProgress = YES;
+    LAContext *ctx = [LAContext new];
+    ctx.localizedFallbackTitle = @"Nhập mật mã";
+    NSString *reason = @"Mở khoá app bằng GridMate";
+    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:reason reply:^(BOOL ok, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gAuthInProgress = NO;
+            if (!ok) return;
+            if (!gUnlocked) gUnlocked = [NSMutableDictionary dictionary];
+            gUnlocked[bid] = [NSDate date];
+            proceed();
+        });
+    }];
+}
+
+static void GMRelockAll(void) { [gUnlocked removeAllObjects]; }
+
+// Danh sach cac ham mo app tu icon; hook cai nao co tren may
+static void hookLaunch(NSString *className, NSString *selName) {
+    Class c = NSClassFromString(className);
+    SEL sel = NSSelectorFromString(selName);
+    unsigned int count = 0;
+    Method *list = c ? class_copyMethodList(c, &count) : NULL;
+    Method m = NULL;
+    for (unsigned int i = 0; i < count; i++) if (method_getName(list[i]) == sel) { m = list[i]; break; }
+    free(list);
+    if (!m || method_getNumberOfArguments(m) != 4) return;   // self, _cmd, 2 tham so object
+    IMP orig = method_getImplementation(m);
+    IMP repl = imp_implementationWithBlock(^(id me, id a1, id a2) {
+        NSString *bid = nil;
+        @try { if ([me respondsToSelector:@selector(applicationBundleID)]) bid = [me valueForKey:@"applicationBundleID"]; } @catch (NSException *e) {}
+        if (![bid isKindOfClass:[NSString class]] || !GMIsLocked(bid)) {
+            ((void (*)(id, SEL, id, id))orig)(me, sel, a1, a2);
+            return;
+        }
+        GMRequireAuth(bid, ^{ ((void (*)(id, SEL, id, id))orig)(me, sel, a1, a2); });
+    });
+    method_setImplementation(m, repl);
+}
+
+static void installAppLock(void) {
+    for (NSString *cn in @[@"SBApplicationIcon", @"SBLeafIcon", @"SBIcon"])
+        hookLaunch(cn, @"launchFromLocation:context:");
+    // Khoa may => khoa lai tat ca
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+        (CFNotificationCallback)GMRelockAll, CFSTR("com.apple.springboard.lockcomplete"), NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
+}
+
+// Che noi dung app bi khoa trong da nhiem
+static char kLockBlurKey;
+static void updateSwitcherBlur(UIView *container) {
+    id layout = nil;
+    @try { layout = [container valueForKey:@"appLayout"]; } @catch (NSException *e) {}
+    BOOL locked = NO;
+    if (enabled && lockEnabled && lockBlurSwitcher && layout)
+        for (NSString *b in bundleIDsOfLayout(layout)) if ([gLockedApps containsObject:b] && GMIsLocked(b)) locked = YES;
+    UIVisualEffectView *blur = objc_getAssociatedObject(container, &kLockBlurKey);
+    if (locked && !blur) {
+        blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterialDark]];
+        blur.userInteractionEnabled = NO;
+        UIImageView *lk = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock.fill" withConfiguration:
+            [UIImageSymbolConfiguration configurationWithPointSize:34 weight:UIImageSymbolWeightSemibold]]];
+        lk.tintColor = UIColor.whiteColor;
+        lk.tag = 77;
+        [blur.contentView addSubview:lk];
+        objc_setAssociatedObject(container, &kLockBlurKey, blur, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (!locked) { [blur removeFromSuperview]; return; }
+    if (blur.superview != container) [container addSubview:blur];
+    blur.frame = container.bounds;
+    blur.layer.cornerRadius = 30;
+    blur.clipsToBounds = YES;
+    [blur.contentView viewWithTag:77].center = CGPointMake(CGRectGetMidX(container.bounds), CGRectGetMidY(container.bounds));
+    [container bringSubviewToFront:blur];
+}
+
 // ================= Gioi han so thong bao 99+ =================
 static id capBadge(id v) {
     if (!enabled || !badgeCap || !v) return v;
@@ -1159,6 +1274,7 @@ static void installAnimationHooks(void) {
     installAnimationHooks();
     installPageEffectHook();
     installRippleHook();
+    installAppLock();
     loadPrefs();
     restoreIfNeeded();
     CFNotificationCenterRef c = CFNotificationCenterGetDarwinNotifyCenter();

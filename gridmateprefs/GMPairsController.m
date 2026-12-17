@@ -16,6 +16,10 @@
 + (UIImage *)_applicationIconImageForBundleIdentifier:(NSString *)bundleID format:(int)format scale:(CGFloat)scale;
 @end
 
+@interface PSSpecifier (GMValues)
+- (void)setValues:(NSArray *)values titles:(NSArray *)titles;
+@end
+
 #define kSuite CFSTR("com.gridmate.prefs")
 
 static NSArray<NSDictionary *> *installedApps(void) {
@@ -158,6 +162,116 @@ static void savePairs(NSDictionary *pairs) {
         NSMutableDictionary *pairs = [loadPairs() mutableCopy];
         [pairs removeObjectForKey:main];
         savePairs(pairs);
+        [self reloadSpecifiers];
+    }]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+@end
+
+// ---------- Trang "Khoa app" ----------
+static NSArray *loadLocked(void) {
+    CFPreferencesAppSynchronize(kSuite);
+    id v = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("lockedApps"), kSuite));
+    return [v isKindOfClass:[NSArray class]] ? v : @[];
+}
+static void saveLocked(NSArray *apps) {
+    CFPreferencesSetAppValue(CFSTR("lockedApps"), (__bridge CFPropertyListRef)apps, kSuite);
+    CFPreferencesAppSynchronize(kSuite);
+    notify_post("com.gridmate.prefs/changed");
+}
+
+@interface GMLockController : GMPairsController
+@end
+
+@implementation GMLockController
+
+- (PSSpecifier *)gmSwitch:(NSString *)title key:(NSString *)key def:(BOOL)def {
+    PSSpecifier *sw = [PSSpecifier preferenceSpecifierNamed:title target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:nil cell:PSSwitchCell edit:nil];
+    [sw setProperty:key forKey:@"key"];
+    [sw setProperty:@(def) forKey:@"default"];
+    [sw setProperty:@"com.gridmate.prefs" forKey:@"defaults"];
+    [sw setProperty:@"com.gridmate.prefs/changed" forKey:@"PostNotification"];
+    return sw;
+}
+
+- (NSArray *)specifiers {
+    if (!_specifiers) {
+        NSMutableArray *specs = [NSMutableArray array];
+
+        PSSpecifier *g = [PSSpecifier emptyGroupSpecifier];
+        [g setProperty:@"Mở app bị khoá phải quét Face ID. Quét không được thì nhập mật mã iPhone." forKey:@"footerText"];
+        [specs addObject:g];
+        [specs addObject:[self gmSwitch:@"Bật khoá app" key:@"lockEnabled" def:YES]];
+
+        PSSpecifier *g2 = [PSSpecifier groupSpecifierWithName:@"Hỏi lại Face ID"];
+        [g2 setProperty:@"\"Đến khi khoá máy\": mở khoá một lần, dùng thoải mái tới lúc khoá màn hình." forKey:@"footerText"];
+        [specs addObject:g2];
+        PSSpecifier *seg = [PSSpecifier preferenceSpecifierNamed:@"" target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:nil cell:PSSegmentCell edit:nil];
+        [seg setProperty:@[@0, @1, @2] forKey:@"validValues"];
+        seg.titleDictionary = @{ @0: @"Mỗi lần mở", @1: @"Đến khi khoá máy", @2: @"Sau vài phút" };
+        [seg setProperty:@[@"Mỗi lần mở", @"Đến khi khoá máy", @"Sau vài phút"] forKey:@"validTitles"];
+        if ([seg respondsToSelector:@selector(setValues:titles:)])
+            [seg setValues:@[@0, @1, @2] titles:@[@"Mỗi lần mở", @"Đến khi khoá máy", @"Sau vài phút"]];
+        [seg setProperty:@"lockRelock" forKey:@"key"];
+        [seg setProperty:@1 forKey:@"default"];
+        [seg setProperty:@"com.gridmate.prefs" forKey:@"defaults"];
+        [seg setProperty:@"com.gridmate.prefs/changed" forKey:@"PostNotification"];
+        [specs addObject:seg];
+
+        PSSpecifier *g3 = [PSSpecifier groupSpecifierWithName:@"Số phút (khi chọn \"Sau vài phút\")"];
+        [specs addObject:g3];
+        PSSpecifier *sl = [PSSpecifier preferenceSpecifierNamed:@"" target:self set:@selector(setPreferenceValue:specifier:) get:@selector(readPreferenceValue:) detail:nil cell:PSSliderCell edit:nil];
+        [sl setProperty:@"lockMinutes" forKey:@"key"];
+        [sl setProperty:@5 forKey:@"default"];
+        [sl setProperty:@1 forKey:@"min"];
+        [sl setProperty:@30 forKey:@"max"];
+        [sl setProperty:@YES forKey:@"showValue"];
+        [sl setProperty:@YES forKey:@"isSegmented"];
+        [sl setProperty:@29 forKey:@"segmentCount"];
+        [sl setProperty:@"com.gridmate.prefs" forKey:@"defaults"];
+        [sl setProperty:@"com.gridmate.prefs/changed" forKey:@"PostNotification"];
+        [specs addObject:sl];
+
+        [specs addObject:[PSSpecifier emptyGroupSpecifier]];
+        [specs addObject:[self gmSwitch:@"Che app bị khoá trong đa nhiệm" key:@"lockBlurSwitcher" def:YES]];
+        [specs addObject:[self gmSwitch:@"Khoá cả app phụ (vuốt lên icon)" key:@"lockPairs" def:YES]];
+
+        PSSpecifier *g4 = [PSSpecifier groupSpecifierWithName:@"App đang khoá"];
+        [g4 setProperty:@"Chạm vào một app để bỏ khoá." forKey:@"footerText"];
+        [specs addObject:g4];
+        for (NSString *bid in loadLocked()) {
+            PSSpecifier *p = [PSSpecifier preferenceSpecifierNamed:[@"🔒  " stringByAppendingString:[self nameFor:bid]] target:self set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
+            [p setProperty:bid forKey:@"gmApp"];
+            p.buttonAction = @selector(lockedTapped:);
+            [specs addObject:p];
+        }
+        PSSpecifier *add = [PSSpecifier preferenceSpecifierNamed:@"＋ Thêm app cần khoá" target:self set:nil get:nil detail:nil cell:PSButtonCell edit:nil];
+        add.buttonAction = @selector(addLocked);
+        [specs addObject:add];
+
+        _specifiers = specs;
+    }
+    return _specifiers;
+}
+
+- (void)addLocked {
+    [self pickWithTitle:@"Chọn app cần khoá" then:^(NSDictionary *app) {
+        NSMutableArray *a = [loadLocked() mutableCopy];
+        if (![a containsObject:app[@"id"]]) [a addObject:app[@"id"]];
+        saveLocked(a);
+        [self reloadSpecifiers];
+    }];
+}
+
+- (void)lockedTapped:(PSSpecifier *)spec {
+    NSString *bid = [spec propertyForKey:@"gmApp"];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Bỏ khoá app này?" message:[self nameFor:bid] preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Huỷ" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Bỏ khoá" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) {
+        NSMutableArray *l = [loadLocked() mutableCopy];
+        [l removeObject:bid];
+        saveLocked(l);
         [self reloadSpecifiers];
     }]];
     [self presentViewController:a animated:YES completion:nil];

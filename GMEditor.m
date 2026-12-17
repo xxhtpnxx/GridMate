@@ -38,6 +38,7 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
             @[@(GMSwitch),    @"gestureSearch2",@"Vuốt 2 ngón xuống: Tìm kiếm"],
             @[@(GMChoice),    @"pageEffect",    @"Hiệu ứng chuyển trang", @[@"Tắt", @"Khối", @"Mờ", @"Bay", @"Lật"]],
+            @[@(GMSwitch),    @"lockEnabled",   @"Khoá app bằng Face ID"],
             @[@(GMSwitch),    @"swipeUpEnabled",@"Vuốt lên icon: mở app phụ"],
             @[@(GMSwitch),    @"tapRipple",     @"Gợn sóng khi chạm icon"],
             @[@(GMSwitch),    @"tapHaptic",     @"Rung nhẹ khi chạm icon"],

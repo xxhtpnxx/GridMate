@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = GridMate
 GridMate_FILES = Tweak.x GMEditor.m
-GridMate_FRAMEWORKS = UIKit QuartzCore
+GridMate_FRAMEWORKS = UIKit QuartzCore LocalAuthentication
 GridMate_CFLAGS = -fobjc-arc
 
 include $(THEOS_MAKE_PATH)/tweak.mk
