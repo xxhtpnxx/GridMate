@@ -35,6 +35,7 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMSwitch),    @"enabled",       @"Bật GridMate"],
             @[@(GMSwitch),    @"gestureLock",   @"Chạm 2 lần chỗ trống: khoá máy"],
             @[@(GMSwitch),    @"gestureNotif",  @"Vuốt xuống: mở thông báo"],
+            @[@(GMSwitch),    @"gestureSearch2",@"Vuốt 2 ngón xuống: Tìm kiếm"],
             @[@(GMSwitch),    @"lockLayout",    @"Khoá bố cục khi respring"],
             @[@(GMButton),    @"save",          @"Lưu cấu hình hiện tại"],
             @[@(GMButton),    @"restore",       @"Khôi phục cấu hình đã lưu"],

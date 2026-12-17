@@ -56,7 +56,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>Chạm trúng icon thì không tính. Bật vuốt xuống sẽ tắt vuốt xuống mở Tìm kiếm.</string>
+			<string>Chạm trúng icon thì không tính. Khi bật vuốt xuống mở thông báo, Tìm kiếm chuyển sang vuốt 2 ngón.</string>
 			<key>label</key>
 			<string>CỬ CHỈ</string>
 		</dict>
@@ -87,6 +87,20 @@
 			<string>gestureNotif</string>
 			<key>label</key>
 			<string>Vuốt xuống để mở thông báo</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>gestureSearch2</string>
+			<key>label</key>
+			<string>Vuốt 2 ngón xuống để mở Tìm kiếm</string>
 		</dict>
 		<dict>
 			<key>cell</key>

@@ -1,4 +1,4 @@
-// GridMate 1.7 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 1.8 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "GMShared.h"
@@ -77,12 +77,12 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES };
     });
     return d;
 }
 
-static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif;
+static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hidePageDots, scaleLabels, lockLayout, editorGesture, gestureLock, gestureNotif, gestureSearch2;
 static NSInteger homeRows, homeCols, dockRows, dockCols;
 static CGFloat iconScale, labelScale, badgeScale, dockRowHeight;
 static CGFloat homeHSpace, homeVSpace, homeTopOffset, dockHSpace, dockVSpace;
@@ -118,6 +118,7 @@ static void loadPrefs(void) {
     editorGesture  = [GMGetPref(@"editorGesture") boolValue];
     gestureLock    = [GMGetPref(@"gestureLock") boolValue];
     gestureNotif   = [GMGetPref(@"gestureNotif") boolValue];
+    gestureSearch2 = [GMGetPref(@"gestureSearch2") boolValue];
 }
 
 // ================= Theo doi cac view de cap nhat truc tiep =================
@@ -520,10 +521,12 @@ static void GMOpenNotifications(void) {
         [mgr setCoverSheetPresented:YES animated:YES withCompletion:nil];
 }
 
-// Tat cu chi vuot xuong mo Tim kiem (Spotlight) khi dung vuot xuong mo thong bao
+// Vuot xuong 1 ngon = thong bao. Cu chi Tim kiem goc cua iOS duoc doi sang 2 ngon
+// (hoac tat han neu khong bat tuy chon 2 ngon).
+static char kOrigTouchesKey;
 static void updateSearchPull(UIView *root, int depth) {
     if (!root || depth > 3) return;
-    BOOL off = enabled && gestureNotif;
+    BOOL takeOver = enabled && gestureNotif;
     for (UIGestureRecognizer *g in root.gestureRecognizers) {
         NSString *d = NSStringFromClass([g.delegate class]) ?: @"";
         NSString *n = g.name ?: @"";
@@ -531,7 +534,22 @@ static void updateSearchPull(UIView *root, int depth) {
         BOOL isSearch = [d rangeOfString:@"Search"].location != NSNotFound || [d rangeOfString:@"Spotlight"].location != NSNotFound ||
                         [n rangeOfString:@"Search"].location != NSNotFound || [n rangeOfString:@"Spotlight"].location != NSNotFound ||
                         [c rangeOfString:@"Search"].location != NSNotFound;
-        if (isSearch) g.enabled = !off;
+        if (!isSearch) continue;
+        if ([g isKindOfClass:[UIPanGestureRecognizer class]]) {
+            UIPanGestureRecognizer *pan = (UIPanGestureRecognizer *)g;
+            NSNumber *orig = objc_getAssociatedObject(pan, &kOrigTouchesKey);
+            if (!orig) { orig = @(pan.minimumNumberOfTouches); objc_setAssociatedObject(pan, &kOrigTouchesKey, orig, OBJC_ASSOCIATION_RETAIN_NONATOMIC); }
+            if (takeOver && gestureSearch2) {
+                pan.minimumNumberOfTouches = 2;
+                if (pan.maximumNumberOfTouches < 2) pan.maximumNumberOfTouches = 2;
+                pan.enabled = YES;
+            } else {
+                pan.minimumNumberOfTouches = orig.unsignedIntegerValue;
+                pan.enabled = !takeOver;
+            }
+        } else {
+            g.enabled = !takeOver;
+        }
     }
     for (UIView *v in root.subviews) updateSearchPull(v, depth + 1);
 }
@@ -589,6 +607,7 @@ static char kGestureKey;
 
     UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:t action:@selector(handleSwipe:)];
     swipe.direction = UISwipeGestureRecognizerDirectionDown;
+    swipe.numberOfTouchesRequired = 1;
     swipe.cancelsTouchesInView = NO;
     swipe.delegate = t;
     [me addGestureRecognizer:swipe];
