@@ -1,6 +1,7 @@
-// GridMate 2.4 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.5 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import "GMShared.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 
@@ -170,8 +171,16 @@ static GMLocation locationFromString(NSString *loc) {
     if ([loc rangeOfString:@"Dock"].location != NSNotFound) return GMDock;
     return GMOther;
 }
+// Vi tri dang duoc tao (dat TRUOC khi SpringBoard dung lay out) de cac gia tri doc
+// trong luc khoi tao (vd suc chua trang) da dung so hang/cot cua GridMate.
+static NSString *gPendingLocation;
 static GMLocation locationOf(id config) {
-    return locationFromString(objc_getAssociatedObject(config, &kLocationKey));
+    NSString *loc = objc_getAssociatedObject(config, &kLocationKey);
+    if (!loc && gPendingLocation && config) {
+        loc = gPendingLocation;
+        objc_setAssociatedObject(config, &kLocationKey, loc, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return locationFromString(loc);
 }
 static GMLocation iconViewLocation(UIView *iv) {
     NSString *loc = nil;
@@ -197,7 +206,10 @@ static BOOL insideDock(UIView *v) {
 // ================= Luoi: hang, cot, icon, khoang cach =================
 %hook SBHDefaultIconListLayoutProvider
 - (id)makeLayoutForIconLocation:(NSString *)location {
+    NSString *prev = gPendingLocation;
+    gPendingLocation = location;
     id layout = %orig;
+    gPendingLocation = prev;
     if ([layout respondsToSelector:@selector(layoutConfiguration)]) {
         id config = [layout layoutConfiguration];
         if (config) objc_setAssociatedObject(config, &kLocationKey, location, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -244,6 +256,44 @@ static BOOL insideDock(UIView *v) {
     return in;
 }
 %end
+
+// Ban sao cau hinh luoi phai giu nhan vi tri, neu khong se ve suc chua mac dinh (24 icon)
+static void installLayoutSafety(void) {
+    Class cfg = NSClassFromString(@"SBIconListGridLayoutConfiguration");
+    SEL cp = @selector(copyWithZone:);
+    Method m = cfg ? class_getInstanceMethod(cfg, cp) : NULL;
+    if (m) {
+        IMP orig = method_getImplementation(m);
+        IMP repl = imp_implementationWithBlock(^id(id me, void *zone) {
+            id copy = ((id (*)(id, SEL, void *))orig)(me, cp, zone);
+            NSString *loc = objc_getAssociatedObject(me, &kLocationKey);
+            if (copy && copy != me && loc) objc_setAssociatedObject(copy, &kLocationKey, loc, OBJC_ASSOCIATION_COPY_NONATOMIC);
+            return copy;
+        });
+        if (!class_addMethod(cfg, cp, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
+    }
+    // Suc chua toi da cua trang = hang x cot cua GridMate
+    Class flow = NSClassFromString(@"SBIconListFlowLayout");
+    SEL mx = NSSelectorFromString(@"maximumIconCount");
+    Method mm = flow ? class_getInstanceMethod(flow, mx) : NULL;
+    if (mm) {
+        char *ret = method_copyReturnType(mm);
+        BOOL isInt = ret && strchr("QqILil", ret[0]);
+        free(ret);
+        if (isInt) {
+            IMP orig = method_getImplementation(mm);
+            IMP repl = imp_implementationWithBlock(^NSUInteger(id me) {
+                NSUInteger v = ((NSUInteger (*)(id, SEL))orig)(me, mx);
+                if (!enabled || ![me respondsToSelector:@selector(layoutConfiguration)]) return v;
+                GMLocation l = locationOf([me layoutConfiguration]);
+                if (l == GMRoot) return MAX(v, (NSUInteger)(homeRows * homeCols));
+                if (l == GMDock) return MAX(v, (NSUInteger)(dockRows * dockCols));
+                return v;
+            });
+            if (!class_addMethod(flow, mx, repl, method_getTypeEncoding(mm))) method_setImplementation(mm, repl);
+        }
+    }
+}
 
 // ================= Dock: khoang cach hang/cot (dich tung icon) =================
 static void adjustDockSpacing(UIView *listView) {
@@ -492,13 +542,39 @@ static void copyOver(NSString *src, NSString *dst) {
     [fm copyItemAtPath:src toPath:dst error:nil];
 }
 
-void GMSaveLayout(void) {
+// Bat SpringBoard ghi bo cuc hien tai xuong file truoc khi sao luu
+static void forceSaveIconState(void) {
+    Class ic = NSClassFromString(@"SBIconController");
+    id ctl = [ic respondsToSelector:@selector(sharedInstance)] ? [ic performSelector:@selector(sharedInstance)] : nil;
+    NSMutableArray *targets = [NSMutableArray array];
+    for (NSString *k in @[@"iconManager", @"model", @"iconModel"]) {
+        id o = nil;
+        @try { if ([ctl respondsToSelector:NSSelectorFromString(k)]) o = [ctl valueForKey:k]; } @catch (NSException *e) {}
+        if (o) [targets addObject:o];
+        id inner = nil;
+        @try { if ([o respondsToSelector:@selector(iconModel)]) inner = [o valueForKey:@"iconModel"]; } @catch (NSException *e) {}
+        if (inner) [targets addObject:inner];
+    }
+    for (id t in targets)
+        for (NSString *sn in @[@"saveIconState", @"_saveIconState", @"saveIconStateIfNeeded"]) {
+            SEL sel = NSSelectorFromString(sn);
+            if ([t respondsToSelector:sel]) { ((void (*)(id, SEL))objc_msgSend)(t, sel); break; }
+        }
+}
+
+static void backupNow(void) {
     ensureDir();
     copyOver(kIconState, kBackup);
     CFPreferencesAppSynchronize(kSuite);
     NSMutableDictionary *s = [NSMutableDictionary dictionary];
     for (NSString *k in GMDefaults()) s[k] = GMGetPref(k);
     [s writeToFile:kPrefsBackup atomically:YES];
+}
+
+void GMSaveLayout(void) {
+    forceSaveIconState();
+    // Doi SpringBoard ghi xong file roi moi chep
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ backupNow(); });
 }
 
 static void markRestore(void) {
@@ -1270,6 +1346,8 @@ static void installAnimationHooks(void) {
 }
 
 %ctor {
+    loadPrefs();
+    installLayoutSafety();
     installBadgeCap();
     installAnimationHooks();
     installPageEffectHook();
