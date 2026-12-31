@@ -1,0 +1,58 @@
+name: Build deb
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+
+jobs:
+  build:
+    # Toolchain L1ghtmann build được cả arm64 và arm64e trên Linux.
+    runs-on: ubuntu-latest
+    env:
+      THEOS: ${{ github.workspace }}/.theos-sdk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài công cụ
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rsync xz-utils fakeroot libplist-utils
+
+      - name: Cache Theos
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .theos-sdk
+          key: theos-${{ runner.os }}-v2
+
+      - name: Tải Theos
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eo pipefail
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$THEOS/toolchain"
+          git clone -q --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+          git -C /tmp/sdks sparse-checkout set iPhoneOS16.5.sdk
+          mv /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+
+      # Mỗi lần build có số riêng (1.0.0-12) để DebHTPN nhận ra bản mới.
+      - name: Build
+        run: |
+          VERSION="$(sed -n 's/^Version: *//p' control | tr -d '\r')-${GITHUB_RUN_NUMBER}"
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless PACKAGE_VERSION="$VERSION"
+          ls -l packages
+
+      - name: Đưa deb lên Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" packages/*.deb \
+            --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_RUN_NUMBER}" \
+            --notes "Tự động build từ ${GITHUB_SHA::7}"
