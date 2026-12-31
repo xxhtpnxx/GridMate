@@ -522,7 +522,7 @@ static void GMStripRestartTimer(void);
     for (NSUInteger i = 0; i < 3; i++) {
         UIView *c = cells[i];
         c.frame = [frames[i] CGRectValue];
-        CGFloat r = (c == _search && _roundSearch) ? c.bounds.size.height / 2 : MIN(12, c.bounds.size.height * 0.32);
+        CGFloat r = (c == _search && _roundSearch) ? c.bounds.size.height / 2 : MAX(0, MIN(c.bounds.size.height / 2, pd(@"stripRadius")));
         UIView *g = [c viewWithTag:77];
         g.frame = c.bounds;
         g.layer.cornerRadius = r;

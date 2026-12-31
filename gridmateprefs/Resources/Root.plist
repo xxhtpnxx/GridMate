@@ -908,6 +908,32 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>0 = góc vuông, 10 = giống icon, lớn nhất = viên thuốc. Nút Tìm kiếm tròn luôn giữ hình tròn.</string>
+			<key>label</key>
+			<string>Bo góc khung (pt)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>10.0</real>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripRadius</string>
+			<key>max</key>
+			<real>22.0</real>
+			<key>min</key>
+			<real>0.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>Số âm = dời lên, số dương = dời xuống.</string>
 			<key>label</key>
 			<string>Dời khung lên / xuống (pt)</string>

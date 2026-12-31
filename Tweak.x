@@ -82,7 +82,7 @@ NSDictionary *GMDefaults(void) {
                @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES, @"autoBackup": @YES, @"autoRepair": @YES,
                @"stripEnabled": @YES, @"stripWeather": @YES, @"stripSearch": @YES, @"stripStats": @YES, @"stripHeight": @32.0, @"stripOffset": @0.0,
                @"statsInterval": @3, @"weatherCity": @1, @"weatherInterval": @30, @"weatherName": @"", @"weatherLat": @"", @"weatherLon": @"",
-               @"azEnabled": @YES, @"azMode": @0, @"stripSearchStyle": @0 };
+               @"azEnabled": @YES, @"azMode": @0, @"stripSearchStyle": @0, @"stripRadius": @10.0 };
     });
     return d;
 }

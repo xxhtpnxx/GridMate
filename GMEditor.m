@@ -40,6 +40,7 @@ static NSArray<NSArray *> *sectionRows(NSInteger s) {
             @[@(GMChoice),    @"pageEffect",    @"Hiệu ứng chuyển trang", @[@"Tắt", @"Khối", @"Mờ", @"Bay", @"Lật"]],
             @[@(GMSwitch),    @"stripEnabled",  @"Khung trên Dock"],
             @[@(GMSlider),    @"stripOffset",   @"Dời khung lên / xuống", @-40, @40],
+            @[@(GMSlider),    @"stripRadius",   @"Bo góc khung",          @0,   @22],
             @[@(GMSwitch),    @"azEnabled",     @"Thanh chữ cái A–Z"],
             @[@(GMChoice),    @"azMode",        @"Chữ cái", @[@"Luôn hiện", @"Khi chạm"]],
             @[@(GMSwitch),    @"lockEnabled",   @"Khoá app bằng Face ID"],
