@@ -1,4 +1,4 @@
-// GridMate 2.7 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.8 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -353,7 +353,55 @@ static void installCapacityHooks(void) {
 - (NSURL *)currentIconStateURL;
 - (BOOL)importState:(id)state;
 - (void)noteIconStateChangedExternally;
+- (id)dockListView;
+- (id)iconManager;
+- (id)icons;
+- (void)setAutomaticallyAdjustsLayoutMetricsToFit:(BOOL)v;
 @end
+
+static id gmIconController(void) {
+    Class ic = objc_getClass("SBIconController");
+    return [ic respondsToSelector:@selector(sharedInstance)] ? [ic performSelector:@selector(sharedInstance)] : nil;
+}
+static id gmDockListView(void) {
+    id ctl = gmIconController();
+    id mgr = [ctl respondsToSelector:@selector(iconManager)] ? [ctl iconManager] : nil;
+    id dock = [mgr respondsToSelector:@selector(dockListView)] ? [mgr dockListView] : nil;
+    if (!dock && [ctl respondsToSelector:@selector(dockListView)]) dock = [ctl dockListView];
+    return dock;
+}
+static id gmModelOfList(id lv) {
+    for (NSString *k in @[@"model", @"iconListModel", @"displayedModel"])
+        if ([lv respondsToSelector:NSSelectorFromString(k)]) { id m = [lv valueForKey:k]; if (m) return m; }
+    return nil;
+}
+
+// Mo rong luoi THAT cua model Dock (model giu luoi rieng, sua getter thoi la chua du)
+static void GMPatchDockGrid(void) {
+    if (!enabled) return;
+    id dock = gmDockListView();
+    if (!dock) return;
+    if ([dock respondsToSelector:@selector(setAutomaticallyAdjustsLayoutMetricsToFit:)])
+        [dock setAutomaticallyAdjustsLayoutMetricsToFit:NO];
+    id model = gmModelOfList(dock);
+    SEL setG = sel_registerName("setGridSize:");
+    Method m = model ? class_getInstanceMethod([model class], setG) : NULL;
+    if (m && method_getNumberOfArguments(m) == 3) {
+        char a[64] = {0};
+        method_getArgumentType(m, 2, a, sizeof a);
+        if (strstr(a, "=SS}")) {
+            GMGridSize g = { (unsigned short)dockCols, (unsigned short)dockRows };
+            ((void (*)(id, SEL, GMGridSize))objc_msgSend)(model, setG, g);
+        }
+    }
+    [(UIView *)dock setNeedsLayout];
+}
+
+static NSUInteger gmLiveDockCount(void) {
+    id model = gmModelOfList(gmDockListView());
+    id icons = [model respondsToSelector:@selector(icons)] ? [model icons] : nil;
+    return [icons respondsToSelector:@selector(count)] ? [icons count] : 0;
+}
 
 static BOOL gHoldSaves;   // chan iOS ghi de file bang bo cuc da bi xep lai truoc khi kip khoi phuc
 
@@ -366,13 +414,12 @@ static NSString *liveIconStatePath(void) {
 
 static BOOL GMApplyIconState(NSDictionary *state) {
     if (!state.count) return NO;
-    Class ic = objc_getClass("SBIconController");
-    id ctl = [ic respondsToSelector:@selector(sharedInstance)] ? [ic performSelector:@selector(sharedInstance)] : nil;
+    id ctl = gmIconController();
     id model = [ctl respondsToSelector:@selector(model)] ? [ctl performSelector:@selector(model)] : nil;
     BOOL ok = NO;
     @try {
         NSString *path = liveIconStatePath();
-        if ([[NSDictionary dictionaryWithContentsOfFile:path] isEqualToDictionary:state]) return NO;
+        GMPatchDockGrid();   // mo rong suc chua truoc khi nap
         ok = [state writeToFile:path atomically:YES];
         if ([model respondsToSelector:@selector(importState:)]) ok = [model importState:state] || ok;
         if (ok && [ctl respondsToSelector:@selector(noteIconStateChangedExternally)]) [ctl noteIconStateChangedExternally];
@@ -549,7 +596,11 @@ static void applyDockBg(UIView *dock) {
 }
 - (void)didMoveToWindow {
     %orig;
-    if (((UIView *)self).window) { track(&gDockViews, self); applyDockBg((UIView *)self); }
+    if (((UIView *)self).window) {
+        track(&gDockViews, self);
+        applyDockBg((UIView *)self);
+        dispatch_async(dispatch_get_main_queue(), ^{ GMPatchDockGrid(); });
+    }
 }
 %end
 
@@ -635,8 +686,10 @@ void GMSetPref(NSString *key, id value) {
     GMRelayoutAll();
 }
 
+static void GMPatchDockGrid(void);
 static void prefsChanged(void) {
     loadPrefs();
+    GMPatchDockGrid();
     GMRelayoutAll();
 }
 
@@ -759,7 +812,9 @@ static void restoreIfNeeded(void) {
         gHoldSaves = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             NSDictionary *bak = [NSDictionary dictionaryWithContentsOfFile:kBackup];
-            GMApplyIconState(bak);
+            GMPatchDockGrid();
+            NSUInteger want = [bak[@"buttonBar"] isKindOfClass:[NSArray class]] ? [bak[@"buttonBar"] count] : 0;
+            if (once || gmLiveDockCount() < want || lockLayout) GMApplyIconState(bak);
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ gHoldSaves = NO; });
         });
     }
