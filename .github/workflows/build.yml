@@ -52,7 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${GITHUB_RUN_NUMBER}" packages/*.deb \
+          gh release create "build-${GITHUB_RUN_NUMBER}" packages/com.gridmate.tweak_*.deb \
             --target "$GITHUB_SHA" \
             --title "Build ${GITHUB_RUN_NUMBER}" \
             --notes "Tự động build từ ${GITHUB_SHA::7}"
