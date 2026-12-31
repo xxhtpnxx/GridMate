@@ -1,5 +1,6 @@
 #import <Preferences/PSListController.h>
 #import <notify.h>
+#import <Preferences/PSSpecifier.h>
 
 @interface FBSSystemService : NSObject
 + (instancetype)sharedService;
@@ -21,9 +22,39 @@ static void doRespring(void) {
 
 @implementation GMRootListController
 
+// Mo ta ban sao luu bo cuc: Dock bao nhieu icon, bao nhieu trang, luu luc nao
+static NSString *backupSummary(void) {
+    NSString *path = @"/var/mobile/Library/GridMate/IconState.plist";
+    NSDictionary *st = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (!st) return @"Chưa có bản lưu bố cục.";
+    NSUInteger dock = [st[@"buttonBar"] isKindOfClass:[NSArray class]] ? [st[@"buttonBar"] count] : 0;
+    NSArray *pages = [st[@"iconLists"] isKindOfClass:[NSArray class]] ? st[@"iconLists"] : @[];
+    NSUInteger total = 0, maxp = 0;
+    for (id pg in pages) if ([pg isKindOfClass:[NSArray class]]) { total += [pg count]; maxp = MAX(maxp, [pg count]); }
+    NSDate *d = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil][NSFileModificationDate];
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.dateFormat = @"HH:mm dd/MM/yyyy";
+    NSString *warn = (dock <= 4 && maxp <= 24) ? @"\n⚠️ Bản lưu này giống bố cục gốc của iOS (Dock ≤ 4, trang ≤ 24 icon): có thể đã bị lưu sau khi iOS xếp lại." : @"";
+    return [NSString stringWithFormat:@"Bản lưu hiện tại: Dock %lu icon · %lu trang · %lu icon · trang nhiều nhất %lu icon · lưu lúc %@%@",
+            (unsigned long)dock, (unsigned long)pages.count, (unsigned long)total, (unsigned long)maxp, d ? [f stringFromDate:d] : @"?", warn];
+}
+
 - (NSArray *)specifiers {
-    if (!_specifiers) _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+    if (!_specifiers) {
+        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
+        for (PSSpecifier *sp in _specifiers) {
+            if ([[sp propertyForKey:@"label"] isEqualToString:@"CẤU HÌNH"] || [sp.name isEqualToString:@"CẤU HÌNH"]) {
+                NSString *old = [sp propertyForKey:@"footerText"] ?: @"";
+                [sp setProperty:[NSString stringWithFormat:@"%@\n\n%@", old, backupSummary()] forKey:@"footerText"];
+            }
+        }
+    }
     return _specifiers;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self reloadSpecifiers];
 }
 
 - (void)ask:(NSString *)title message:(NSString *)msg ok:(NSString *)ok action:(void (^)(void))block {
