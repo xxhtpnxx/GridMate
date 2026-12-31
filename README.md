@@ -2,6 +2,14 @@
 
 Tweak tuỳ chỉnh màn hình chính và Dock cho iPhone jailbreak rootless (iOS 15–16, Dopamine / palera1n).
 
+## Mới ở 2.9.0
+- **Khung trên Dock**: 3 ô kính căn đúng theo cột icon, nằm ở khoảng trống giữa hàng icon cuối và Dock.
+  - **Thời tiết** (cột 1–2): nhiệt độ, giờ mưa sắp tới. Chạm vào để xem chi tiết, theo giờ và 5 ngày tới. Dùng khu vực cố định (không GPS), nguồn Open-Meteo.
+  - **Tìm kiếm** (cột 3–4): tìm app theo tên, gõ không dấu vẫn ra. Có nút mở Spotlight.
+  - **CPU · RAM** (cột 5–6): chạm vào để xem thêm bộ nhớ trống và biểu đồ CPU.
+  - Chỉ cập nhật khi màn hình chính đang hiện. Mỗi ô có công tắc riêng.
+- **Thanh chữ cái A–Z** ở mép phải: kéo để chọn chữ, thả tay ra danh sách app. Chế độ Luôn hiện hoặc Chỉ hiện khi chạm.
+
 ## Tính năng
 - Số hàng, số cột màn hình chính; Dock 1–4 hàng, số cột tuỳ ý
 - Kích thước icon 0.5–1.3x; tên app và số thông báo thu nhỏ theo

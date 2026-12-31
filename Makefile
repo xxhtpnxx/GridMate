@@ -6,7 +6,7 @@ INSTALL_TARGET_PROCESSES = SpringBoard
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = GridMate
-GridMate_FILES = Tweak.x GMEditor.m
+GridMate_FILES = Tweak.x GMEditor.m GMWidgets.m
 GridMate_FRAMEWORKS = UIKit QuartzCore LocalAuthentication
 GridMate_CFLAGS = -fobjc-arc
 

@@ -79,7 +79,10 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES, @"autoBackup": @YES, @"autoRepair": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES, @"autoBackup": @YES, @"autoRepair": @YES,
+               @"stripEnabled": @YES, @"stripWeather": @YES, @"stripSearch": @YES, @"stripStats": @YES, @"stripHeight": @32.0, @"stripOffset": @0.0,
+               @"statsInterval": @3, @"weatherCity": @1, @"weatherInterval": @30, @"weatherName": @"", @"weatherLat": @"", @"weatherLon": @"",
+               @"azEnabled": @YES, @"azMode": @0 };
     });
     return d;
 }
@@ -691,6 +694,8 @@ static void prefsChanged(void) {
     loadPrefs();
     GMPatchDockGrid();
     GMRelayoutAll();
+    UIView *root = gRootFolderView;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ GMWidgetsPrefsChanged(root); });
 }
 
 // ================= Luu / khoi phuc bo cuc =================
@@ -902,6 +907,8 @@ static char kGestureKey;
     if (!me.window) return;
     gRootFolderView = me;
     updateSearchPull(me, 0);
+    __weak UIView *wr = me;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ GMWidgetsLayout(wr); });
     if (objc_getAssociatedObject(me, &kGestureKey)) return;
     GMGestureTarget *t = [GMGestureTarget shared];
 
@@ -932,6 +939,7 @@ static char kGestureKey;
 - (void)layoutSubviews {
     %orig;
     updateSearchPull((UIView *)self, 0);
+    GMWidgetsLayout((UIView *)self);
 }
 %end
 
@@ -1270,6 +1278,7 @@ static void installPageEffectHook(void) {
     gOrigSetContentOffset = method_getImplementation(m);
     IMP repl = imp_implementationWithBlock(^(UIScrollView *me, CGPoint off) {
         ((void (*)(id, SEL, CGPoint))gOrigSetContentOffset)(me, sel, off);
+        GMWidgetsScrolled(me);
         if (pageEffect > 0 || objc_getAssociatedObject(me, &kPageFxKey)) {
             objc_setAssociatedObject(me, &kPageFxKey, pageEffect > 0 ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             applyPageEffect(me);
@@ -1551,6 +1560,17 @@ static void installAnimationHooks(void) {
         free(ml);
     }
     free(names);
+}
+
+// Mo app tu thanh A-Z / o Tim kiem (ton trong khoa app)
+void GMLaunchBundle(NSString *bid) {
+    if (!bid.length) return;
+    void (^go)(void) = ^{
+        UIApplication *app = [UIApplication sharedApplication];
+        if ([app respondsToSelector:@selector(launchApplicationWithIdentifier:suspended:)])
+            [app launchApplicationWithIdentifier:bid suspended:NO];
+    };
+    if (GMIsLocked(bid)) GMRequireAuth(bid, go); else go();
 }
 
 %ctor {

@@ -790,6 +790,346 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
+			<string>3 ô kính nằm ở khoảng trống giữa hàng icon cuối và Dock, căn đúng theo cột icon: Thời tiết · Tìm kiếm · CPU-RAM. Chạm vào từng ô để mở bảng chi tiết. Chỉ cập nhật khi màn hình chính đang hiện, tắt màn hình hoặc mở app là dừng.</string>
+			<key>label</key>
+			<string>KHUNG TRÊN DOCK</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripEnabled</string>
+			<key>label</key>
+			<string>Bật khung trên Dock</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripWeather</string>
+			<key>label</key>
+			<string>Ô Thời tiết</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripSearch</string>
+			<key>label</key>
+			<string>Ô Tìm kiếm</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripStats</string>
+			<key>label</key>
+			<string>Ô CPU · RAM</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Chiều cao khung (pt)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>32.0</real>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripHeight</string>
+			<key>max</key>
+			<real>44.0</real>
+			<key>min</key>
+			<real>24.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Số âm = dời lên, số dương = dời xuống.</string>
+			<key>label</key>
+			<string>Dời khung lên / xuống (pt)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.0</real>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripOffset</string>
+			<key>max</key>
+			<real>40.0</real>
+			<key>min</key>
+			<real>-40.0</real>
+			<key>showValue</key>
+			<true/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Số lớn hơn thì tiết kiệm pin hơn.</string>
+			<key>label</key>
+			<string>CPU · RAM — cập nhật mỗi (giây)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>3</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>statsInterval</string>
+			<key>validTitles</key>
+			<array>
+				<string>2</string>
+				<string>3</string>
+				<string>5</string>
+				<string>10</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>5</integer>
+				<integer>10</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Dùng khu vực cố định, không bật GPS. Chọn “Tuỳ chỉnh” rồi nhập toạ độ (xem trên Google Maps: giữ tay lên bản đồ). Nguồn: Open-Meteo, miễn phí.</string>
+			<key>label</key>
+			<string>THỜI TIẾT</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSLinkListCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>key</key>
+			<string>weatherCity</string>
+			<key>label</key>
+			<string>Khu vực</string>
+			<key>validTitles</key>
+			<array>
+				<string>TP. Hồ Chí Minh</string>
+				<string>TP.HCM · Quận 7</string>
+				<string>Hà Nội</string>
+				<string>Đà Nẵng</string>
+				<string>Hải Phòng</string>
+				<string>Cần Thơ</string>
+				<string>Biên Hoà</string>
+				<string>Thủ Dầu Một</string>
+				<string>Vũng Tàu</string>
+				<string>Nha Trang</string>
+				<string>Đà Lạt</string>
+				<string>Huế</string>
+				<string>Quy Nhơn</string>
+				<string>Buôn Ma Thuột</string>
+				<string>Vinh</string>
+				<string>Hạ Long</string>
+				<string>Phú Quốc</string>
+				<string>Tuỳ chỉnh…</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+				<integer>8</integer>
+				<integer>9</integer>
+				<integer>10</integer>
+				<integer>11</integer>
+				<integer>12</integer>
+				<integer>13</integer>
+				<integer>14</integer>
+				<integer>15</integer>
+				<integer>16</integer>
+				<integer>-1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string></string>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>weatherName</string>
+			<key>label</key>
+			<string>Tên hiển thị</string>
+			<key>placeholder</key>
+			<string>VD: Nhà · Quận 7</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string></string>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>weatherLat</string>
+			<key>keyboard</key>
+			<string>numbers</string>
+			<key>label</key>
+			<string>Vĩ độ</string>
+			<key>placeholder</key>
+			<string>10.7340</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSEditTextCell</string>
+			<key>default</key>
+			<string></string>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>weatherLon</string>
+			<key>keyboard</key>
+			<string>numbers</string>
+			<key>label</key>
+			<string>Kinh độ</string>
+			<key>placeholder</key>
+			<string>106.7215</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Thời tiết — cập nhật mỗi (phút)</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>30</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>weatherInterval</string>
+			<key>validTitles</key>
+			<array>
+				<string>15</string>
+				<string>30</string>
+				<string>60</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>15</integer>
+				<integer>30</integer>
+				<integer>60</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Cột chữ cái nhỏ ở mép phải màn hình chính. Chạm hoặc kéo dọc để chọn chữ, thả tay ra danh sách app bắt đầu bằng chữ đó. Tên tiếng Việt có dấu được xếp như không dấu (Đ → D).</string>
+			<key>label</key>
+			<string>THANH CHỮ CÁI A–Z</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>azEnabled</string>
+			<key>label</key>
+			<string>Bật thanh chữ cái</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>azMode</string>
+			<key>validTitles</key>
+			<array>
+				<string>Luôn hiện</string>
+				<string>Chỉ hiện khi chạm</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
 			<string>Lưu: chụp lại cách sắp xếp icon + cài đặt. Khoá bố cục: mỗi lần respring tự đưa icon về bản đã lưu.</string>
 			<key>label</key>
 			<string>CẤU HÌNH</string>
