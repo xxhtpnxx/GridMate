@@ -827,6 +827,40 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>Tự lưu: mỗi lần khoá máy, GridMate lưu lại bố cục đang đúng. Tự sửa: nếu iOS đã xếp lại icon lúc tweak bị tắt (Dock còn 4 icon, trang còn 24 icon), GridMate tự đưa về bố cục đã lưu khi bật lại.</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>autoBackup</string>
+			<key>label</key>
+			<string>Tự lưu bố cục mỗi lần khoá máy</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>autoRepair</string>
+			<key>label</key>
+			<string>Tự sửa khi iOS xếp lại icon</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 		</dict>
 		<dict>
 			<key>action</key>

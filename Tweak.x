@@ -1,4 +1,4 @@
-// GridMate 2.5 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.6 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -79,7 +79,7 @@ NSDictionary *GMDefaults(void) {
                @"hideDockBg": @NO, @"showDockLabels": @NO, @"hideHomeLabels": @NO,
                @"hideSearch": @NO, @"hidePageDots": @NO,
                @"scaleLabels": @YES, @"labelScale": @1.0, @"badgeScale": @1.0,
-               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES };
+               @"lockLayout": @NO, @"editorGesture": @YES, @"gestureLock": @YES, @"gestureNotif": @YES, @"gestureSearch2": @YES, @"badgeCap": @YES, @"animSpeedOn": @NO, @"animSpeed": @1.5, @"noHomeZoom": @NO, @"closeAllButton": @YES, @"closeAllKeepMusic": @YES, @"closeAllSize": @40.0, @"swipeUpEnabled": @YES, @"pageEffect": @0, @"tapRipple": @YES, @"tapHaptic": @YES, @"lockEnabled": @YES, @"lockRelock": @1, @"lockMinutes": @5, @"lockBlurSwitcher": @YES, @"lockPairs": @YES, @"autoBackup": @YES, @"autoRepair": @YES };
     });
     return d;
 }
@@ -88,6 +88,7 @@ static BOOL enabled, hideDockBg, showDockLabels, hideHomeLabels, hideSearch, hid
 static CGFloat animSpeed = 1.5, closeAllSize = 40;
 static BOOL swipeUpEnabled = YES, tapRipple = YES, tapHaptic = YES, lockEnabled = YES, lockBlurSwitcher = YES, lockPairs = YES;
 static NSInteger lockRelock = 1, lockMinutes = 5;
+static BOOL autoBackup = YES, autoRepair = YES;
 static NSSet *gLockedApps;
 static NSInteger pageEffect = 0;
 static NSDictionary *gPairs;
@@ -143,6 +144,8 @@ static void loadPrefs(void) {
     lockMinutes    = MAX(1, [GMGetPref(@"lockMinutes") integerValue]);
     lockBlurSwitcher = [GMGetPref(@"lockBlurSwitcher") boolValue];
     lockPairs      = [GMGetPref(@"lockPairs") boolValue];
+    autoBackup     = [GMGetPref(@"autoBackup") boolValue];
+    autoRepair     = [GMGetPref(@"autoRepair") boolValue];
     id la = GMGetPref(@"lockedApps");
     gLockedApps = [la isKindOfClass:[NSArray class]] ? [NSSet setWithArray:la] : [NSSet set];
     id pairs = GMGetPref(@"swipePairs");
@@ -577,6 +580,17 @@ void GMSaveLayout(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ backupNow(); });
 }
 
+static BOOL GMLayoutLooksHealthy(NSDictionary *cur);
+// Tu sao luu moi lan khoa may (chi khi bo cuc dang dung, khong luu ban bi xep lai)
+static void autoBackupOnLock(void) {
+    if (!enabled || !autoBackup) return;
+    forceSaveIconState();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        NSDictionary *cur = [NSDictionary dictionaryWithContentsOfFile:kIconState];
+        if (cur && GMLayoutLooksHealthy(cur)) backupNow();
+    });
+}
+
 static void markRestore(void) {
     ensureDir();
     [[NSData data] writeToFile:kRestoreFlag atomically:YES];
@@ -602,11 +616,35 @@ void GMRestoreAndRespring(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ GMRespring(); });
 }
 
+// ---- Phat hien bo cuc bi iOS xep lai khi GridMate khong chay (tat tweak / Safe Mode) ----
+static NSUInteger pageCount(id page) { return [page isKindOfClass:[NSArray class]] ? [(NSArray *)page count] : 0; }
+static NSUInteger maxPageSize(NSDictionary *st) {
+    NSUInteger m = 0;
+    for (id pg in st[@"iconLists"]) m = MAX(m, pageCount(pg));
+    return m;
+}
+// iOS goc: Dock toi da 4 icon, moi trang toi da 24 icon. Neu ban sao luu co Dock/trang lon hon
+// ma file hien tai lai "vua khit" kieu goc => bo cuc vua bi xep lai.
+static BOOL layoutWasReflowed(NSDictionary *cur, NSDictionary *bak) {
+    if (![cur isKindOfClass:[NSDictionary class]] || ![bak isKindOfClass:[NSDictionary class]]) return NO;
+    NSUInteger curDock = pageCount(cur[@"buttonBar"]), bakDock = pageCount(bak[@"buttonBar"]);
+    NSUInteger curMax = maxPageSize(cur), bakMax = maxPageSize(bak);
+    BOOL dockShrunk  = bakDock > 4 && curDock <= 4;
+    BOOL pagesShrunk = bakMax > 24 && curMax <= 24 && pageCount(cur[@"iconLists"]) > pageCount(bak[@"iconLists"]);
+    return dockShrunk || pagesShrunk;
+}
+static BOOL GMLayoutLooksHealthy(NSDictionary *cur) {
+    NSDictionary *bak = [NSDictionary dictionaryWithContentsOfFile:kBackup];
+    return !bak || !layoutWasReflowed(cur, bak);
+}
+
 // Chay truoc khi SpringBoard doc bo cuc icon
 static void restoreIfNeeded(void) {
     NSFileManager *fm = [NSFileManager defaultManager];
     BOOL once = [fm fileExistsAtPath:kRestoreFlag];
-    if ((once || (enabled && lockLayout)) && [fm fileExistsAtPath:kBackup]) {
+    BOOL reflowed = enabled && autoRepair && [fm fileExistsAtPath:kBackup] &&
+        layoutWasReflowed([NSDictionary dictionaryWithContentsOfFile:kIconState], [NSDictionary dictionaryWithContentsOfFile:kBackup]);
+    if ((once || reflowed || (enabled && lockLayout)) && [fm fileExistsAtPath:kBackup]) {
         copyOver(kBackup, kIconState);
         [fm removeItemAtPath:kDesired error:nil];
     }
@@ -1360,4 +1398,5 @@ static void installAnimationHooks(void) {
     CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)GMSaveLayout, CFSTR(kNotifySave), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)markRestore, CFSTR(kNotifyRestore), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)openEditorFromSettings, CFSTR(kNotifyEditor), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(c, NULL, (CFNotificationCallback)autoBackupOnLock, CFSTR("com.apple.springboard.lockcomplete"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 }
