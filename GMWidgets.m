@@ -461,6 +461,8 @@ static UIView *weatherSheetContent(CGFloat W) {
 @property (nonatomic, strong) UIView *weather, *search, *stats;
 @property (nonatomic, strong) UILabel *wIcon, *wTemp, *wSub, *sLabel, *cpuV, *ramV, *cpuT, *ramT;
 @property (nonatomic, strong) UIView *cpuBar, *ramBar, *cpuFill, *ramFill;
+@property (nonatomic, strong) UIImageView *sIcon;
+@property (nonatomic) BOOL roundSearch;
 @property (nonatomic, weak) UIView *root;
 @property (nonatomic, strong) NSTimer *timer;
 @property (nonatomic) double cpu, ram, ramGB, ramTotal;
@@ -488,6 +490,10 @@ static void GMStripRestartTimer(void);
         _sLabel.textAlignment = NSTextAlignmentCenter;
         _sLabel.text = @"🔍 Tìm";
         [_search addSubview:_sLabel];
+        _sIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"magnifyingglass" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11 weight:UIImageSymbolWeightSemibold]]];
+        _sIcon.tintColor = [UIColor colorWithWhite:1 alpha:0.92];
+        _sIcon.contentMode = UIViewContentModeCenter;
+        [_search addSubview:_sIcon];
         _cpuT = mkLabel(9, UIFontWeightMedium, rgb(0xd6d2ff, 1)); _cpuT.text = @"CPU";
         _ramT = mkLabel(9, UIFontWeightMedium, rgb(0xd6d2ff, 1)); _ramT.text = @"RAM";
         _cpuV = mkLabel(10, UIFontWeightBold, nil); _cpuV.textAlignment = NSTextAlignmentRight; _cpuV.text = @"—";
@@ -516,7 +522,7 @@ static void GMStripRestartTimer(void);
     for (NSUInteger i = 0; i < 3; i++) {
         UIView *c = cells[i];
         c.frame = [frames[i] CGRectValue];
-        CGFloat r = MIN(12, c.bounds.size.height * 0.32);
+        CGFloat r = (c == _search && _roundSearch) ? c.bounds.size.height / 2 : MIN(12, c.bounds.size.height * 0.32);
         UIView *g = [c viewWithTag:77];
         g.frame = c.bounds;
         g.layer.cornerRadius = r;
@@ -527,6 +533,9 @@ static void GMStripRestartTimer(void);
     _wTemp.frame = CGRectMake(tx, h * 0.10, w - tx - 5, h * 0.48);
     _wSub.frame = CGRectMake(tx, h * 0.55, w - tx - 5, h * 0.34);
     _sLabel.frame = CGRectInset(_search.bounds, 4, 0);
+    _sIcon.frame = _search.bounds;
+    _sLabel.hidden = _roundSearch;
+    _sIcon.hidden = !_roundSearch;
     CGFloat sw = _stats.bounds.size.width, sh = _stats.bounds.size.height;
     CGFloat lh = sh / 2, p = 8;
     _cpuT.frame = CGRectMake(p, 2, 24, lh - 2);
@@ -1080,6 +1089,21 @@ static void layoutWidgets(UIView *root) {
         } else {
             CGFloat gap = MAX(6, g.px - g.iw), w = (R - L - 2 * gap) / 3;
             for (NSInteger k = 0; k < 3; k++) [frames addObject:[NSValue valueWithCGRect:CGRectMake(k * (w + gap), 0, w, h)]];
+        }
+        // Kieu o Tim kiem: 0 = tron giu cot, 1 = tron + 2 ben dai ra, 2 = chu nhat
+        NSInteger style = [GMGetPref(@"stripSearchStyle") integerValue];
+        strip.roundSearch = style != 2;
+        if (style != 2) {
+            CGRect w = [frames[0] CGRectValue], m = [frames[1] CGRectValue], st = [frames[2] CGRectValue];
+            CGRect c = CGRectMake(round(CGRectGetMidX(m) - h / 2), 0, h, h);
+            if (style == 1) {
+                CGFloat gap = CGRectGetMinX(m) - CGRectGetMaxX(w);
+                w.size.width = CGRectGetMinX(c) - gap - w.origin.x;
+                CGFloat sr = CGRectGetMaxX(st);
+                st.origin.x = CGRectGetMaxX(c) + gap;
+                st.size.width = sr - st.origin.x;
+            }
+            frames = [@[[NSValue valueWithCGRect:w], [NSValue valueWithCGRect:c], [NSValue valueWithCGRect:st]] mutableCopy];
         }
         strip.frame = CGRectMake(L, round(cy - h / 2), R - L, h);
         [strip layoutCells:frames];

@@ -790,7 +790,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>3 ô kính nằm ở khoảng trống giữa hàng icon cuối và Dock, căn đúng theo cột icon: Thời tiết · Tìm kiếm · CPU-RAM. Chạm vào từng ô để mở bảng chi tiết. Chỉ cập nhật khi màn hình chính đang hiện, tắt màn hình hoặc mở app là dừng.</string>
+			<string>3 ô kính nằm ở khoảng trống giữa hàng icon cuối và Dock, căn đúng theo cột icon: Thời tiết · Tìm kiếm · CPU-RAM. Chạm vào từng ô để mở bảng chi tiết. Chỉ cập nhật khi màn hình chính đang hiện, tắt màn hình hoặc mở app là dừng. Khi bật khung, ô Tìm kiếm và chấm trang gốc của iOS được ẩn hẳn.</string>
 			<key>label</key>
 			<string>KHUNG TRÊN DOCK</string>
 		</dict>
@@ -849,6 +849,36 @@
 			<string>stripStats</string>
 			<key>label</key>
 			<string>Ô CPU · RAM</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Kiểu ô Tìm kiếm</string>
+		</dict>
+		<dict>
+			<key>PostNotification</key>
+			<string>com.gridmate.prefs/changed</string>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.gridmate.prefs</string>
+			<key>key</key>
+			<string>stripSearchStyle</string>
+			<key>validTitles</key>
+			<array>
+				<string>Tròn</string>
+				<string>Tròn · 2 bên dài</string>
+				<string>Chữ nhật</string>
+			</array>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
