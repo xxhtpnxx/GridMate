@@ -1,4 +1,4 @@
-// GridMate 2.6 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
+// GridMate 2.7 - tuy chinh luoi man hinh chinh va Dock (iOS 15-16, rootless)
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -298,6 +298,112 @@ static void installLayoutSafety(void) {
     }
 }
 
+
+// ================= Suc chua that cua Dock / trang (model) - iOS 15/16 =================
+// Model danh sach icon duoc tao LUC NAP bo cuc voi luoi goc (Dock 4, trang 4x6). Neu khong
+// sua o day, iOS se day icon thua ra ngoai roi ghi de file bo cuc.
+typedef struct { unsigned short columns; unsigned short rows; } GMGridSize;
+static BOOL gmIsRootFolderClass(Class c) {
+    Class root = objc_getClass("SBRootFolder");
+    return root && c && (c == root || [c isSubclassOfClass:root]);
+}
+static GMGridSize (*gOrigDockGrid)(id, SEL);
+static GMGridSize (*gOrigMgrGrid)(id, SEL, Class);
+static GMGridSize (*gOrigModelGrid)(id, SEL, Class);
+
+static GMGridSize gmDockGrid(id self, SEL _cmd) {
+    GMGridSize g = gOrigDockGrid(self, _cmd);
+    if (!enabled) return g;
+    // Dock nhieu hang: tong o >= hang x cot
+    unsigned short c = (unsigned short)MAX(g.columns, dockCols), r = (unsigned short)MAX(g.rows, dockRows);
+    g.columns = c; g.rows = r;
+    return g;
+}
+static GMGridSize gmRootGrid(Class folderClass, GMGridSize g) {
+    if (!enabled || !gmIsRootFolderClass(folderClass)) return g;
+    g.columns = (unsigned short)homeCols;
+    g.rows = (unsigned short)homeRows;
+    return g;
+}
+static GMGridSize gmMgrGrid(id self, SEL _cmd, Class fc) { return gmRootGrid(fc, gOrigMgrGrid(self, _cmd, fc)); }
+static GMGridSize gmModelGrid(id self, SEL _cmd, Class fc) { return gmRootGrid(fc, gOrigModelGrid(self, _cmd, fc)); }
+
+// Chi hook khi phuong thuc ton tai va dung kieu {SS}, tranh van tren ban iOS khac
+static void gmHookGrid(const char *cls, const char *selName, int argc, IMP repl, IMP *orig) {
+    Class c = objc_getClass(cls);
+    SEL sel = sel_registerName(selName);
+    Method m = c ? class_getInstanceMethod(c, sel) : NULL;
+    if (!m) return;
+    char ret[64] = {0};
+    method_getReturnType(m, ret, sizeof ret);
+    if (!strstr(ret, "=SS}") || (int)method_getNumberOfArguments(m) != argc) return;
+    if (argc == 3) { char a[16] = {0}; method_getArgumentType(m, 2, a, sizeof a); if (a[0] != '#') return; }
+    *orig = method_getImplementation(m);
+    if (!class_addMethod(c, sel, repl, method_getTypeEncoding(m))) method_setImplementation(m, repl);
+}
+
+static void installCapacityHooks(void) {
+    gmHookGrid("SBDockIconListModel", "gridSize", 2, (IMP)gmDockGrid, (IMP *)&gOrigDockGrid);
+    gmHookGrid("SBHIconManager", "listGridSizeForFolderClass:", 3, (IMP)gmMgrGrid, (IMP *)&gOrigMgrGrid);
+    gmHookGrid("SBHIconModel", "listGridSizeForFolderClass:", 3, (IMP)gmModelGrid, (IMP *)&gOrigModelGrid);
+}
+
+// ================= Khoi phuc bo cuc khi SpringBoard dang chay (importState) =================
+@interface NSObject (GMIconState)
+- (NSURL *)currentIconStateURL;
+- (BOOL)importState:(id)state;
+- (void)noteIconStateChangedExternally;
+@end
+
+static BOOL gHoldSaves;   // chan iOS ghi de file bang bo cuc da bi xep lai truoc khi kip khoi phuc
+
+static NSString *liveIconStatePath(void) {
+    Class st = objc_getClass("SBDefaultIconModelStore");
+    id store = [st respondsToSelector:@selector(sharedInstance)] ? [st performSelector:@selector(sharedInstance)] : nil;
+    NSURL *u = [store respondsToSelector:@selector(currentIconStateURL)] ? [store currentIconStateURL] : nil;
+    return u.path.length ? u.path : kIconState;
+}
+
+static BOOL GMApplyIconState(NSDictionary *state) {
+    if (!state.count) return NO;
+    Class ic = objc_getClass("SBIconController");
+    id ctl = [ic respondsToSelector:@selector(sharedInstance)] ? [ic performSelector:@selector(sharedInstance)] : nil;
+    id model = [ctl respondsToSelector:@selector(model)] ? [ctl performSelector:@selector(model)] : nil;
+    BOOL ok = NO;
+    @try {
+        NSString *path = liveIconStatePath();
+        if ([[NSDictionary dictionaryWithContentsOfFile:path] isEqualToDictionary:state]) return NO;
+        ok = [state writeToFile:path atomically:YES];
+        if ([model respondsToSelector:@selector(importState:)]) ok = [model importState:state] || ok;
+        if (ok && [ctl respondsToSelector:@selector(noteIconStateChangedExternally)]) [ctl noteIconStateChangedExternally];
+    } @catch (NSException *e) { ok = NO; }
+    return ok;
+}
+
+// Chan luu trong luc cho khoi phuc
+static IMP gOrigSaveState, gOrigSaveURL;
+static void installSaveGuard(void) {
+    Class c = objc_getClass("SBIconModelPropertyListFileStore");
+    SEL s1 = sel_registerName("saveCurrentIconState:error:");
+    Method m1 = c ? class_getInstanceMethod(c, s1) : NULL;
+    if (m1 && method_getNumberOfArguments(m1) == 4) {
+        gOrigSaveState = method_getImplementation(m1);
+        method_setImplementation(m1, imp_implementationWithBlock(^BOOL(id me, id st, NSError **err) {
+            if (gHoldSaves) return YES;
+            return ((BOOL (*)(id, SEL, id, NSError **))gOrigSaveState)(me, s1, st, err);
+        }));
+    }
+    SEL s2 = sel_registerName("_save:url:error:");
+    Method m2 = c ? class_getInstanceMethod(c, s2) : NULL;
+    if (m2 && method_getNumberOfArguments(m2) == 5) {
+        gOrigSaveURL = method_getImplementation(m2);
+        method_setImplementation(m2, imp_implementationWithBlock(^BOOL(id me, id st, NSURL *u, NSError **err) {
+            if (gHoldSaves) return YES;
+            return ((BOOL (*)(id, SEL, id, NSURL *, NSError **))gOrigSaveURL)(me, s2, st, u, err);
+        }));
+    }
+}
+
 // ================= Dock: khoang cach hang/cot (dich tung icon) =================
 static void adjustDockSpacing(UIView *listView) {
     if (!insideDock(listView)) return;
@@ -567,7 +673,9 @@ static void forceSaveIconState(void) {
 
 static void backupNow(void) {
     ensureDir();
-    copyOver(kIconState, kBackup);
+    NSString *live = liveIconStatePath();
+    NSDictionary *cur = [NSDictionary dictionaryWithContentsOfFile:live];
+    if (cur.count) [cur writeToFile:kBackup atomically:YES]; else copyOver(kIconState, kBackup);
     CFPreferencesAppSynchronize(kSuite);
     NSMutableDictionary *s = [NSMutableDictionary dictionary];
     for (NSString *k in GMDefaults()) s[k] = GMGetPref(k);
@@ -647,6 +755,13 @@ static void restoreIfNeeded(void) {
     if ((once || reflowed || (enabled && lockLayout)) && [fm fileExistsAtPath:kBackup]) {
         copyOver(kBackup, kIconState);
         [fm removeItemAtPath:kDesired error:nil];
+        // Sau khi SpringBoard nap xong, ap lai ban luu qua model (phong khi iOS da xep lai luc nap)
+        gHoldSaves = YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            NSDictionary *bak = [NSDictionary dictionaryWithContentsOfFile:kBackup];
+            GMApplyIconState(bak);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ gHoldSaves = NO; });
+        });
     }
     if (once) [fm removeItemAtPath:kRestoreFlag error:nil];
 }
@@ -1385,6 +1500,8 @@ static void installAnimationHooks(void) {
 
 %ctor {
     loadPrefs();
+    installCapacityHooks();
+    installSaveGuard();
     installLayoutSafety();
     installBadgeCap();
     installAnimationHooks();
