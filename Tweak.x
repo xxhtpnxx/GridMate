@@ -692,6 +692,7 @@ void GMSetPref(NSString *key, id value) {
     CFPreferencesAppSynchronize(kSuite);
     loadPrefs();
     GMRelayoutAll();
+    GMWidgetsPrefsChanged(gRootFolderView);
 }
 
 static void GMPatchDockGrid(void);
