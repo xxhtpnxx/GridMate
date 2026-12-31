@@ -1043,8 +1043,17 @@ static void layoutWidgets(UIView *root) {
     if (!stripOn) { [strip removeFromSuperview]; [strip.timer invalidate]; strip = nil; }
     if (!azOn) { [az removeFromSuperview]; az = nil; }
     if (!stripOn && !azOn) return;
-    GMGrid g = measure(root);
-    if (g.ok) gGrid = g; else if (gGrid.ok) g = gGrid; else return;
+    GMGrid g;
+    extern CFTimeInterval gLastScrollExt(void);
+    if (gGrid.ok && CACurrentMediaTime() - gLastScrollExt() < 0.6) g = gGrid;
+    else {
+        g = measure(root);
+        if (g.ok) {
+            // chi chap nhan so do moi khi lech ro (>1pt), tranh rung 0.5pt
+            if (gGrid.ok && fabs(g.x0 - gGrid.x0) < 1 && fabs(g.y0 - gGrid.y0) < 1 && fabs(g.dockTop - gGrid.dockTop) < 1 && g.cols == gGrid.cols && g.rows == gGrid.rows) g = gGrid;
+            gGrid = g;
+        } else if (gGrid.ok) g = gGrid; else return;
+    }
 
     if (stripOn) {
         if (!strip || strip.superview != root) {
@@ -1142,19 +1151,28 @@ void GMWidgetsPrefsChanged(UIView *root) {
     [gAZ refreshPresence];
 }
 
-// Mo dan khi vuot sang Today / Thu vien ung dung
+// Mo dan khi vuot sang Today / Thu vien ung dung.
+// Cong phan hien cua tat ca trang icon: giua 2 trang icon van = 1 => dung yen.
+static CFTimeInterval gLastScroll;
 void GMWidgetsScrolled(UIScrollView *sv) {
     if (!gStrip && !gAZ) return;
-    CGFloat best = 0;
+    gLastScroll = CACurrentMediaTime();
+    CGFloat W = sv.bounds.size.width;
+    if (W <= 0) return;
+    CGFloat cover = 0;
     BOOL any = NO;
     for (UIView *v in sv.subviews) {
         if (![NSStringFromClass(v.class) isEqualToString:@"SBIconListView"]) continue;
         any = YES;
-        CGRect r = CGRectIntersection(v.frame, sv.bounds);
-        if (!CGRectIsNull(r) && v.frame.size.width > 0) best = MAX(best, r.size.width / v.frame.size.width);
+        // dung center + bounds (khong bi anh huong boi hieu ung chuyen trang)
+        CGFloat l = v.center.x - v.bounds.size.width / 2, r = l + v.bounds.size.width;
+        CGFloat a = MAX(l, sv.bounds.origin.x), b = MIN(r, sv.bounds.origin.x + W);
+        if (b > a) cover += (b - a) / W;
     }
     if (!any) return;
-    CGFloat a = MAX(0, MIN(1, (best - 0.5) * 2));
-    gStrip.alpha = a;
-    gAZ.alpha = a;
+    CGFloat alpha = MAX(0, MIN(1, (cover - 0.3) / 0.6));
+    alpha = round(alpha * 20) / 20;
+    if (gStrip.alpha != alpha) gStrip.alpha = alpha;
+    if (gAZ.alpha != alpha) gAZ.alpha = alpha;
 }
+CFTimeInterval gLastScrollExt(void) { return gLastScroll; }
