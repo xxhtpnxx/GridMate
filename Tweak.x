@@ -499,9 +499,16 @@ static void adjustDockSpacing(UIView *listView) {
 %end
 
 // ================= Ten app + so thong bao =================
+static BOOL insideDock(UIView *v);
+// Icon Dock: dua vao location, va ca view cha (location doi tam thoi khi mo/dong app)
+static GMLocation labelLocation(UIView *v) {
+    GMLocation l = iconViewLocation(v);
+    if (l != GMDock && v.window && insideDock(v)) return GMDock;
+    return l;
+}
 static BOOL wantLabelHidden(UIView *v, BOOL orig) {
     if (!enabled) return orig;
-    switch (iconViewLocation(v)) {
+    switch (labelLocation(v)) {
         case GMDock: return !showDockLabels;
         case GMRoot: return hideHomeLabels ? YES : orig;
         default:     return orig;
@@ -549,16 +556,32 @@ static void refreshIconView(UIView *iv) {
 }
 - (BOOL)allowsLabelArea {
     BOOL r = %orig;
-    if (enabled && showDockLabels && iconViewLocation((UIView *)self) == GMDock) return YES;
+    if (enabled && showDockLabels && labelLocation((UIView *)self) == GMDock) return YES;
     return r;
 }
 - (void)didMoveToWindow {
     %orig;
     if (((UIView *)self).window) { refreshIconView((UIView *)self); attachIconSwipe((UIView *)self); }
 }
+- (void)didMoveToSuperview {
+    %orig;
+    if (((UIView *)self).window) [(SBIconView *)self setLabelHidden:NO];
+}
+- (void)setLocation:(id)loc {
+    %orig;
+    if (enabled && showDockLabels) [(SBIconView *)self setLabelHidden:NO];
+}
 - (void)layoutSubviews {
     %orig;
-    walkIcon((UIView *)self, (UIView *)self, 0);
+    UIView *me = (UIView *)self;
+    // Tu sua: icon Dock dang bi an ten thi hien lai
+    if (enabled && showDockLabels && me.window && !me.layer.animationKeys.count && labelLocation(me) == GMDock) {
+        BOOL hiddenNow = NO;
+        @try { if ([me respondsToSelector:@selector(isLabelHidden)]) hiddenNow = [[me valueForKey:@"labelHidden"] boolValue]; } @catch (NSException *e) {}
+        if (hiddenNow) [(SBIconView *)self setLabelHidden:NO];
+        for (UIView *v in me.subviews) if (nameHas(v, @"Label") && (v.hidden || v.alpha < 0.01)) { v.hidden = NO; v.alpha = 1; }
+    }
+    walkIcon(me, me, 0);
 }
 %end
 
